@@ -401,8 +401,10 @@ function chase(world: World, e: Enemy): void {
     // An ambush is over once the player is in sight (R6); the chase goes on as vanilla.
     if (e.order?.kind === 'ambush') delete e.order;
   }
-  // An order that takes no cover (a fallBack, flank or ambush on its way, a reckless push) ends any cover at once.
-  if (!usesCover(e)) delete e.cover;
+  // An order that takes no cover (a fallBack, flank or ambush on its way, a reckless push) ends any cover at once, and
+  // the walk to it with it (leaveCover drops the path), so the chase below plans again in this tick instead of walking
+  // the old path on for up to REPATH_INTERVAL. Only an enemy that had a cover loses its path.
+  if (!usesCover(e) && e.cover !== undefined) leaveCover(e);
 
   // A fallBack, flank or ambush on its way walks there instead of holding (R5, R6); only a dog's ready bite in range
   // comes first. Without a path the order is dropped here (a flank without a spot becomes a push) and the hold below

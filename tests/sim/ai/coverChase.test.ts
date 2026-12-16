@@ -316,6 +316,28 @@ describe('cover in chase (AI stage B Task 2)', () => {
     expect('cover' in e3).toBe(false);
   });
 
+  it('a reckless push arriving on the way to cover drops the old path, so it never walks on away from the player', () => {
+    // From (5,2) its cover (4,2) lies away from the player: the walk there takes it farther off.
+    const w = mk(PILLAR, [guard(5.5, 2.5)]);
+    const e = w.enemies[0]!;
+    until(w, (ev) => shotsBy(ev, e.id).length > 0);
+    tick(w);
+    tick(w);
+    expect(e.cover).toEqual(COVER);
+    expect(sameTile(e.pos, COVER.tile)).toBe(false);
+    const advice = { squad: squadOf(w, e), order: { push: 1 }, aggression: [0, 0, 1] as [number, number, number] };
+    tick(w, { ...IDLE, tactics: [advice] });
+    expect(e.order).toMatchObject({ kind: 'push', aggression: 2 });
+    expect('cover' in e).toBe(false);
+    let d = dist(e.pos, PLAYER);
+    for (let i = 0; i < 10; i++) {
+      tick(w);
+      const now = dist(e.pos, PLAYER);
+      expect(now, `tick ${i}`).toBeLessThanOrEqual(d + 1e-9);
+      d = now;
+    }
+  });
+
   it('dogs never take cover', () => {
     const w = mk(PILLAR, [{ type: 'enemy', kind: 'dog', x: 4.5, y: 1.5, facing: 'E' }]);
     const dog = w.enemies[0]!;
