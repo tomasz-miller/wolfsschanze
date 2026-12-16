@@ -296,6 +296,26 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     expect(pushing).toBeLessThanOrEqual(ticks(REPATH_INTERVAL));
   });
 
+  it('under a pillar corner that turns his step into a still player, he takes another way', () => {
+    // He stands under the south pillar, its corner above him, the player touching him to the south-west. His way out
+    // starts north-west: the straight line leads away from the player, but the pillar stops the step north and what
+    // is left of it goes west, into the player. He kept that path and pushed for good; east along the pillar is free.
+    const w = fight({ x: 7.5, y: 7.7 }, { x: 7.9, y: 7.3 });
+    const b = boss(w);
+    const p = w.player.pos;
+    let pushing = 0;
+    // One stall of pushing, then 2.6 tiles east along the south wall at his 1.4 tiles a second: out of reach by 3 s.
+    for (let t = 0; t < ticks(3.5); t++) {
+      tick(w);
+      expect(inArena(b.pos)).toBe(true);
+      if (b.path.length > 0 && b.stall > 0) pushing++;
+    }
+    // Held up at most until the stall drops the path: the new plan tries the first step and finds the player.
+    expect(pushing).toBeLessThanOrEqual(ticks(BLOCKED_REPATH_TIME + REPATH_INTERVAL));
+    expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    expect(lineOfSight(w, b.pos, p)).toBe(true);
+  });
+
   /** Two halves joined by a one-tile gap at (4,2); the arena is both. */
   const GAP: LevelSource = {
     id: 'gap',

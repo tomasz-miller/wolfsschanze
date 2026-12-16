@@ -159,6 +159,23 @@ function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
 }
 
 /**
+ * True if one tick of walking from where he stands towards `to` gets him nowhere because the player's body stops it:
+ * a wall or a pillar corner turns the step into the player, which the straight line of intoPlayer cannot tell. The
+ * step is only tried: his position is put back, and a move has no other effect.
+ */
+function heldByPlayer(world: World, b: Enemy, to: Vec2): boolean {
+  const { x, y } = b.pos;
+  const d = Math.hypot(to.x - x, to.y - y);
+  if (d === 0) return false;
+  const len = Math.min(d, ENEMY_SPEED.boss * DT);
+  const blocker = moveEnemyBy(world, b, ((to.x - x) / d) * len, ((to.y - y) / d) * len);
+  const moved = Math.hypot(b.pos.x - x, b.pos.y - y);
+  b.pos.x = x;
+  b.pos.y = y;
+  return blocker === 'player' && moved < STALL_EPS;
+}
+
+/**
  * A path over arena floor to `goal` (findPath with an arena filter, so he never leaves the arena or opens a door). He
  * walks round the player, not through him. The searches, the first path found wins:
  * 1. arena floor without the player's tile and its eight neighbours;
@@ -169,8 +186,10 @@ function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
  * A path whose first step runs into the player's body (intoPlayer: the player stands between him and the first node,
  * in his own tile or on the edge of the next) is not taken either: the search is repeated without that first tile,
  * at most once for each of his eight neighbours. A first step that only grazes the player's side (BOSS_GRAZE) is
- * taken, so against a wall he still slips out along it. With every way out through the player (pinned in a corner)
- * there is no path and he stands where he is, so he never pushes into a player who stands still.
+ * taken, so against a wall he still slips out along it. Nor is a path whose first step, tried for one tick, the
+ * player's body stops dead (heldByPlayer: a wall or pillar corner turns the step into him). With every way out through
+ * the player (pinned in a corner) there is no path and he stands where he is, so he never pushes into a player who
+ * stands still for longer than one stall (BLOCKED_REPATH_TIME).
  */
 function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const p = world.player.pos;
@@ -189,7 +208,7 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
         const path = findPath(world, b.pos, goal, MAX_PATH_NODES, around, open);
         if (!path) break;
         const first = path[0];
-        if (!first || !intoPlayer(b.pos, first, p)) return path;
+        if (!first || !(intoPlayer(b.pos, first, p) || heldByPlayer(world, b, first))) return path;
         closed.push({ x: Math.floor(first.x), y: Math.floor(first.y) });
       }
     }
