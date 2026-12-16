@@ -140,9 +140,12 @@ function walk(world: World, b: Enemy): void {
 
 /**
  * A path over arena floor to `goal` (findPath with an arena filter, so he never leaves the arena or opens a door). He
- * walks round the player, not through him: the player's tile and its eight neighbours are closed first, and only with
- * no such path is the plain arena floor searched. The tile of the enemy that held him up (`blockedBy`) is avoided
- * while a path round it exists.
+ * walks round the player, not through him. The searches, the first path found wins:
+ * 1. arena floor without the player's tile and its eight neighbours;
+ * 2. arena floor without the player's own tile (he is already beside the player, or the only way is past him);
+ * 3. plain arena floor, the last resort (the goal is the player's own tile, or the player stands in the only gap).
+ * Each is tried first without the tile of the enemy that held him up (`blockedBy`), then with it, so a dog in the way
+ * never sends him through the player while a route clear of the player exists.
  */
 function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const p = world.player.pos;
@@ -150,14 +153,16 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const py = Math.floor(p.y);
   const floor = (x: number, y: number): boolean => arenaFloor(world, s.arena, x, y);
   const clear = (x: number, y: number): boolean => floor(x, y) && (Math.abs(x - px) > 1 || Math.abs(y - py) > 1);
+  const beside = (x: number, y: number): boolean => floor(x, y) && !(x === px && y === py);
   const blocker = b.blockedBy === undefined ? undefined : world.enemies.find((e) => e.id === b.blockedBy);
   const avoid = blocker ? { x: Math.floor(blocker.pos.x), y: Math.floor(blocker.pos.y) } : undefined;
-  return (
-    findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, clear) ||
-    findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, floor) ||
-    (avoid && findPath(world, b.pos, goal, MAX_PATH_NODES, undefined, floor)) ||
-    []
-  );
+  for (const filter of [clear, beside, floor]) {
+    const path =
+      findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, filter) ||
+      (avoid && findPath(world, b.pos, goal, MAX_PATH_NODES, undefined, filter));
+    if (path) return path;
+  }
+  return [];
 }
 
 /**
@@ -181,18 +186,30 @@ function move(world: World, b: Enemy, s: BossState): void {
 }
 
 /**
+ * setState for his aim and its end, keeping the stall bookkeeping of his walk (`stall`, `blockedBy`), which setState
+ * clears: he aims every BOSS_PISTOL.cooldown, less than BLOCKED_REPATH_TIME, so without this a walk held up by the
+ * player or a dog would never be planned again while he shoots.
+ */
+function enter(b: Enemy, state: 'attack' | 'chase'): void {
+  const { stall, blockedBy } = b;
+  setState(b, state);
+  b.stall = stall;
+  b.blockedBy = blockedBy;
+}
+
+/**
  * Shooting on the move (AI stage B), his own attack path: the guard's updateAttack would stop him. With his cooldown
  * ready and the player seen (canSee) within ENEMY_ATTACK_RANGE he starts to aim: state `attack` (the renderer's aim
  * frame), `aimTick`, and the cooldown BOSS_PISTOL.cooldown, so aims start one cooldown apart. AIM_TIME later he fires
- * (enemyAttack) if he still has line of sight within range, and either way goes back to `chase`. His path and
- * `repath` are untouched throughout.
+ * (enemyAttack) if he still has line of sight within range, and either way goes back to `chase`. His path, `repath`
+ * and stall bookkeeping are untouched throughout (enter).
  */
 function shoot(world: World, b: Enemy, s: BossState): void {
   const p = world.player.pos;
   const inRange = dist(b.pos, p) <= ENEMY_ATTACK_RANGE;
   if (s.aimTick === undefined) {
     if (!attackReady(b) || !inRange || !canSee(world, b)) return;
-    setState(b, 'attack');
+    enter(b, 'attack');
     s.aimTick = world.tick;
     b.cooldown = BOSS_PISTOL.cooldown;
     return;
@@ -200,7 +217,7 @@ function shoot(world: World, b: Enemy, s: BossState): void {
   if (world.tick - s.aimTick < AIM_TICKS) return;
   if (inRange && lineOfSight(world, b.pos, p)) enemyAttack(world, b);
   delete s.aimTick;
-  setState(b, 'chase');
+  enter(b, 'chase');
 }
 
 /**

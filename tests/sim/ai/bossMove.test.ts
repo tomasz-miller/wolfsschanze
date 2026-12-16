@@ -4,10 +4,11 @@ import { angleTo } from '../../../src/core/math';
 import type { Vec2 } from '../../../src/core/math';
 import { BOSS_ARENA_LEVEL } from '../../../src/level/levels';
 import { parseLevel } from '../../../src/level/parse';
+import type { LevelSource } from '../../../src/level/types';
 import { damageEnemy } from '../../../src/sim/ai/combat';
 import { lineOfSight } from '../../../src/sim/ai/perception';
 import { hashWorld } from '../../../src/sim/hash';
-import { AIM_TIME, BOSS_FLANK_EVERY, BOSS_PISTOL, BOSS_RANGE } from '../../../src/sim/tuning';
+import { AIM_TIME, BLOCKED_REPATH_TIME, BOSS_FLANK_EVERY, BOSS_PISTOL, BOSS_RANGE } from '../../../src/sim/tuning';
 import type { Command, Enemy, SimEvent, World } from '../../../src/sim/types';
 import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../../src/sim/world';
 
@@ -202,6 +203,59 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     expect(dist(b.pos, from)).toBeGreaterThan(1.5);
     expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
     expect(shots).toBeGreaterThanOrEqual(4);
+  });
+
+  it('with a still player right beside him he backs off round the player instead of pushing into him', () => {
+    // Regression: his nearest band tiles are south of the player, and the last-resort path went through the
+    // player's tile, so he pushed into a player who stood still for good (each aim reset his stall timer).
+    const w = fight({ x: 6.5, y: 2.5 }, { x: 6.5, y: 1.5 });
+    const b = boss(w);
+    const p = w.player.pos;
+    // The shortest way out of BOSS_RANGE[0] is 2.83 tiles along the north wall, 2.02 s at his 1.4 tiles a second.
+    let min = Infinity;
+    for (let t = 0; t < ticks(3); t++) {
+      tick(w);
+      expect(inArena(b.pos)).toBe(true);
+      min = Math.min(min, dist(b.pos, p));
+    }
+    // He never closes in on the player: he starts 1 tile away and only gets farther.
+    expect(min).toBeGreaterThanOrEqual(1);
+    expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    expect(lineOfSight(w, b.pos, p)).toBe(true);
+  });
+
+  it('keeps the stall of a blocked walk across his aims, so it reaches BLOCKED_REPATH_TIME while he shoots', () => {
+    // Two halves joined by a one-tile gap with the player standing in it, and a goal beyond him: the last-resort
+    // path through the player's tile is the only one, and the player holds him up for good.
+    const level: LevelSource = {
+      id: 'gap',
+      name: 'Gap',
+      grid: ['#########', '#...#...#', '#.......E', '#...#...#', '#########'],
+      objects: [{ type: 'boss', id: 'ratzenhuber', x: 1.5, y: 2.5, facing: 'E', arena: { x0: 1, y0: 1, x1: 7, y1: 3 } }],
+      player: { x: 4.5, y: 2.5, facing: 'W' },
+    };
+    const w = createWorld(parseLevel(level), 4, DEFAULT_LOADOUT);
+    w.player.god = true;
+    const b = boss(w);
+    damageEnemy(w, b.id, 1);
+    takeEvents(w);
+    b.boss!.goal = { x: 7.5, y: 2.5 };
+    let shots = 0;
+    let longest = 0;
+    let replans = 0;
+    let stall = 0;
+    for (let t = 0; t < ticks(4); t++) {
+      for (const e of tick(w)) if (e.t === 'shot' && e.by === b.id) shots++;
+      longest = Math.max(longest, b.stall);
+      // The stall timer starts again only when the path was dropped for a new plan.
+      if (b.stall < stall) replans++;
+      stall = b.stall;
+      expect(b.boss!.goal).toEqual({ x: 7.5, y: 2.5 });
+    }
+    expect(shots).toBeGreaterThanOrEqual(3);
+    expect(longest).toBeGreaterThan(BLOCKED_REPATH_TIME - 2 * DT);
+    expect(replans).toBeGreaterThanOrEqual(1);
+    expect(replans).toBeLessThanOrEqual(3);
   });
 
   // Through the door, round the arena past both pillars, across its middle and back out to the start room.
