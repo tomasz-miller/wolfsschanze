@@ -114,6 +114,13 @@ export const BOSS_PISTOL = { cooldown: 0.6, dmg: [6, 12] } as const;
 export const BOSS_DOG_INTERVAL = 12;
 export const BOSS_DOGS_ALIVE = 2;
 export const BOSS_DOGS_TOTAL = 6;
+/**
+ * Ratzenhuber keeps this far from the player, in tiles, inclusive [near, far] (AI stage B): nearer he backs away,
+ * farther or without line of sight he comes closer. A starting value, to be tuned in play.
+ */
+export const BOSS_RANGE = [3, 6] as const;
+/** Seconds between two of Ratzenhuber's moves to the far side of the player (AI stage B). A starting value. */
+export const BOSS_FLANK_EVERY = 4;
 
 /** A player firearm shot is heard by enemies at most this many tiles away along passable tiles (R13a). */
 export const NOISE_MAX_DIST = 20;

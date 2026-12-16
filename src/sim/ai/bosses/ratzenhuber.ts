@@ -2,14 +2,15 @@ import { DT } from '../../../core/fixedStep';
 import { angleTo } from '../../../core/math';
 import type { Vec2 } from '../../../core/math';
 import { newEnemy } from '../../enemy';
-import { flood } from '../../flood';
 import { moveEnemyBy } from '../../movement';
 import {
+  AIM_TIME,
   BLOCKED_REPATH_TIME,
   BOSS_DOG_INTERVAL,
   BOSS_DOGS_ALIVE,
   BOSS_DOGS_TOTAL,
-  CHASE_HOLD_DIST,
+  BOSS_PISTOL,
+  ENEMY_ATTACK_RANGE,
   ENEMY_RADIUS,
   ENEMY_SPEED,
   MAX_PATH_NODES,
@@ -17,10 +18,12 @@ import {
   REPATH_INTERVAL,
 } from '../../tuning';
 import type { BossState, Enemy, World } from '../../types';
-import { tryStartAttack, updateAttack } from '../combat';
+import { attackReady, enemyAttack } from '../combat';
 import { findPath, isWalkable } from '../pathfind';
 import { canSee, lineOfSight } from '../perception';
-import { activateBoss } from '../state';
+import { activateBoss, setState } from '../state';
+import { arenaFloor, bossGoal, dist, inArena, sameTile } from './bossMove';
+import type { Arena } from './bossMove';
 
 /** Distance at which a path node counts as reached (the boss is then snapped onto it). */
 const ARRIVE_EPS = 1e-6;
@@ -29,49 +32,14 @@ const STALL_EPS = 1e-6;
 /** Ticks between two periodic dog releases, counted from the activation tick. */
 const DOG_TICKS = Math.round(BOSS_DOG_INTERVAL / DT);
 
-type Arena = BossState['arena'];
-
-const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
-const sameTile = (a: Vec2, b: Vec2): boolean => Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y);
-const inArena = (a: Arena, x: number, y: number): boolean => x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1;
-
-/** Empty floor inside the arena (doors excluded: the boss never opens one). The filter for his path searches. */
-const arenaFloor = (world: World, a: Arena, x: number, y: number): boolean =>
-  inArena(a, x, y) && world.grid.tile(x, y) === 'empty';
+/** Ticks between the start of an aim and its shot. */
+const AIM_TICKS = Math.round(AIM_TIME / DT);
 
 /** True if a circle of radius `r` at `c` overlaps tile (x, y). */
 function circleOverlapsTile(c: Vec2, r: number, x: number, y: number): boolean {
   const nx = Math.min(Math.max(c.x, x), x + 1);
   const ny = Math.min(Math.max(c.y, y), y + 1);
   return (c.x - nx) ** 2 + (c.y - ny) ** 2 < r * r;
-}
-
-/**
- * Where the boss heads (R16b): the player's tile while it is arena floor he can reach, otherwise the reachable arena
- * tile whose centre is nearest the player (row-major order on a tie). Reachable means walkable arena floor connected
- * to his own tile through such tiles, so an arena split by walls cannot leave him planning a path that does not exist.
- */
-function arenaGoal(world: World, b: Enemy, a: Arena): Vec2 {
-  const { width, height } = world.grid;
-  const reach = flood(world, b.pos, width * height, (x, y) => arenaFloor(world, a, x, y) && isWalkable(world, x, y));
-  const p = world.player.pos;
-  const px = Math.floor(p.x);
-  const py = Math.floor(p.y);
-  if (inArena(a, px, py) && reach[py * width + px]! >= 0) return { x: px + 0.5, y: py + 0.5 };
-  let best = { x: Math.floor(b.pos.x) + 0.5, y: Math.floor(b.pos.y) + 0.5 };
-  let bestD = Infinity;
-  for (let y = a.y0; y <= a.y1; y++) {
-    for (let x = a.x0; x <= a.x1; x++) {
-      if (reach[y * width + x]! < 0) continue;
-      const c = { x: x + 0.5, y: y + 0.5 };
-      const d = dist(c, p);
-      if (d < bestD) {
-        best = c;
-        bestD = d;
-      }
-    }
-  }
-  return best;
 }
 
 /**
@@ -130,8 +98,9 @@ function releaseDogs(world: World, b: Enemy, s: BossState): void {
 }
 
 /**
- * Walks one tick along `b.path` at ENEMY_SPEED.boss. With no progress for BLOCKED_REPATH_TIME (another actor in the
- * way) the path is dropped and planned again, around the enemy that held him up (`blockedBy`).
+ * Walks one tick along `b.path` at ENEMY_SPEED.boss, without turning: his facing is the caller's. With no progress for
+ * BLOCKED_REPATH_TIME (another actor in the way) the path is dropped and planned again, around the enemy that held him
+ * up (`blockedBy`).
  */
 function walk(world: World, b: Enemy): void {
   const node = b.path[0];
@@ -143,7 +112,6 @@ function walk(world: World, b: Enemy): void {
   let blocker: ReturnType<typeof moveEnemyBy> = undefined;
   if (d > 0) {
     const len = Math.min(d, ENEMY_SPEED.boss * DT);
-    b.angle = Math.atan2(dy, dx);
     blocker = moveEnemyBy(world, b, (dx / d) * len, (dy / d) * len);
   }
   if (dist(b.pos, node) <= ARRIVE_EPS) {
@@ -171,40 +139,76 @@ function walk(world: World, b: Enemy): void {
 }
 
 /**
- * Active boss outside an attack (R16b): shoots like a guard when he sees the player within range with his cooldown
- * ready (tryStartAttack, BOSS_PISTOL); holds and faces the player within CHASE_HOLD_DIST with line of sight; otherwise
- * walks towards arenaGoal on arena floor only (findPath with an arena filter), and once there holds facing the player.
- * He always knows where the player is.
+ * A path over arena floor to `goal` (findPath with an arena filter, so he never leaves the arena or opens a door). He
+ * walks round the player, not through him: the player's tile and its eight neighbours are closed first, and only with
+ * no such path is the plain arena floor searched. The tile of the enemy that held him up (`blockedBy`) is avoided
+ * while a path round it exists.
  */
-function fight(world: World, b: Enemy, s: BossState): void {
+function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const p = world.player.pos;
-  if (canSee(world, b) && tryStartAttack(world, b)) return;
-  const goal = arenaGoal(world, b, s.arena);
-  const atGoal = b.path.length === 0 && sameTile(b.pos, goal);
-  if (atGoal || (dist(b.pos, p) <= CHASE_HOLD_DIST && lineOfSight(world, b.pos, p))) {
-    b.angle = angleTo(b.pos, p);
+  const px = Math.floor(p.x);
+  const py = Math.floor(p.y);
+  const floor = (x: number, y: number): boolean => arenaFloor(world, s.arena, x, y);
+  const clear = (x: number, y: number): boolean => floor(x, y) && (Math.abs(x - px) > 1 || Math.abs(y - py) > 1);
+  const blocker = b.blockedBy === undefined ? undefined : world.enemies.find((e) => e.id === b.blockedBy);
+  const avoid = blocker ? { x: Math.floor(blocker.pos.x), y: Math.floor(blocker.pos.y) } : undefined;
+  return (
+    findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, clear) ||
+    findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, floor) ||
+    (avoid && findPath(world, b.pos, goal, MAX_PATH_NODES, undefined, floor)) ||
+    []
+  );
+}
+
+/**
+ * Movement of the active boss (AI stage B): at most every REPATH_INTERVAL he asks bossGoal where to go and plans a path
+ * there (pathTo); a goal at his own position stops him, one in his own tile is walked to directly. Then one tick of
+ * walking.
+ */
+function move(world: World, b: Enemy, s: BossState): void {
+  if (b.repath <= 0) {
+    b.repath = REPATH_INTERVAL;
+    const goal = bossGoal(world, b, s);
+    if (dist(b.pos, goal) <= ARRIVE_EPS) b.path = [];
+    else if (sameTile(b.pos, goal)) b.path = [goal];
+    else b.path = pathTo(world, b, s, goal);
+  }
+  if (b.path.length === 0) {
     b.stall = 0;
     return;
-  }
-  const last = b.path[b.path.length - 1];
-  if ((last === undefined || !sameTile(last, goal)) && b.repath <= 0) {
-    b.repath = REPATH_INTERVAL;
-    const filter = (x: number, y: number): boolean => arenaFloor(world, s.arena, x, y);
-    const blocker = b.blockedBy === undefined ? undefined : world.enemies.find((e) => e.id === b.blockedBy);
-    const avoid = blocker ? { x: Math.floor(blocker.pos.x), y: Math.floor(blocker.pos.y) } : undefined;
-    b.path =
-      (avoid && findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, filter)) ||
-      findPath(world, b.pos, goal, MAX_PATH_NODES, undefined, filter) ||
-      [];
   }
   walk(world, b);
 }
 
 /**
+ * Shooting on the move (AI stage B), his own attack path: the guard's updateAttack would stop him. With his cooldown
+ * ready and the player seen (canSee) within ENEMY_ATTACK_RANGE he starts to aim: state `attack` (the renderer's aim
+ * frame), `aimTick`, and the cooldown BOSS_PISTOL.cooldown, so aims start one cooldown apart. AIM_TIME later he fires
+ * (enemyAttack) if he still has line of sight within range, and either way goes back to `chase`. His path and
+ * `repath` are untouched throughout.
+ */
+function shoot(world: World, b: Enemy, s: BossState): void {
+  const p = world.player.pos;
+  const inRange = dist(b.pos, p) <= ENEMY_ATTACK_RANGE;
+  if (s.aimTick === undefined) {
+    if (!attackReady(b) || !inRange || !canSee(world, b)) return;
+    setState(b, 'attack');
+    s.aimTick = world.tick;
+    b.cooldown = BOSS_PISTOL.cooldown;
+    return;
+  }
+  if (world.tick - s.aimTick < AIM_TICKS) return;
+  if (inRange && lineOfSight(world, b.pos, p)) enemyAttack(world, b);
+  delete s.aimTick;
+  setState(b, 'chase');
+}
+
+/**
  * One tick of Hans Ratzenhuber, boss 1 (Task 16), called by updateEnemies instead of the general FSM (R16e). Inactive
  * he stands facing his spawn facing until the player's centre is in his arena or he sees the player (a heard shot and
- * a hit activate him elsewhere, see activateBoss); active for good, he releases his dogs (releaseDogs) and fights
- * (`attack` runs the guard's updateAttack, which returns him to `chase`). He never enters pain or the alarm states.
+ * a hit activate him elsewhere, see activateBoss); active for good, he releases his dogs (releaseDogs) and fights on
+ * the move (AI stage B): he moves (move), turns to face the player wherever he walks, and shoots (shoot), in that
+ * order every tick. His state is `chase`, or `attack` while he aims. He never enters pain or the alarm states.
  */
 export function updateRatzenhuber(world: World, b: Enemy): void {
   const s = b.boss;
@@ -215,6 +219,7 @@ export function updateRatzenhuber(world: World, b: Enemy): void {
     activateBoss(world, b);
   }
   releaseDogs(world, b, s);
-  if (b.state === 'attack') updateAttack(world, b);
-  else fight(world, b, s);
+  move(world, b, s);
+  b.angle = angleTo(b.pos, world.player.pos);
+  shoot(world, b, s);
 }

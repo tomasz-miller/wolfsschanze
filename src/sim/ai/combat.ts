@@ -75,6 +75,11 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
       world.pickups.push({ kind: 'ammo', pos: { x: e.pos.x, y: e.pos.y }, taken: false, amount: ENEMY_AMMO_DROP });
     }
     if (e.kind === 'boss') world.events.push({ t: 'bossDown' });
+    if (e.boss) {
+      // A dead boss keeps no movement goal and no aim (unset, never `undefined`-valued: hashWorld).
+      delete e.boss.goal;
+      delete e.boss.aimTick;
+    }
     return;
   }
   if (e.kind === 'boss') {

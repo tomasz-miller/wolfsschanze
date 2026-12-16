@@ -97,6 +97,7 @@ export function activateBoss(world: World, e: Enemy): void {
   if (!e.boss || e.boss.active || e.state === 'dead') return;
   e.boss.active = true;
   e.boss.activeTick = world.tick;
+  e.boss.flankTick = world.tick;
   e.boss.dogsOwed = BOSS_DOGS_ALIVE;
   startChase(e);
   e.lastSeen = { x: world.player.pos.x, y: world.player.pos.y };

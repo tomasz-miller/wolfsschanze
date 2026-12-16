@@ -222,6 +222,18 @@ export interface BossState {
   dogsOwed: number;
   /** Dogs released so far. */
   dogsReleased: number;
+  /**
+   * World tick of his last move to the far side of the player (sim/ai/bosses/bossMove.ts, AI stage B); the activation
+   * tick until the first one, 0 while inactive.
+   */
+  flankTick: number;
+  /**
+   * Centre of the tile on the far side of the player he is walking to; unset (never `undefined`-valued) when he is not
+   * getting round the player.
+   */
+  goal?: Vec2;
+  /** World tick at which he started to aim his next shot; unset (never `undefined`-valued) when he is not aiming. */
+  aimTick?: number;
 }
 
 export interface LightState {
