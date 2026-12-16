@@ -270,6 +270,7 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
       playerDamageTaken: 0,
       damageByPrompt: {},
       decisionsByPrompt: { v1: 1 },
+      damageByKind: {},
     });
 
     // A second end before the next level sends nothing.
@@ -357,6 +358,7 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
       playerDamageTaken: 7 + 3 + 2 + 11 + 13 + 5 + 4 + 1 + 20,
       damageByPrompt: { vT: 7 + 4 + 20, none: 3 + 2 + 11 + 13 + 1, v1: 5 },
       decisionsByPrompt: { vT: 1, v1: 1 },
+      damageByKind: { guard: 7 + 3 + 5 + 4 + 20, none: 2 + 1, boss: 11, dog: 13 },
     });
   });
 
@@ -384,7 +386,7 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
     const fresh = s.sent.slice(n);
     expect(ofType(fresh, 'decision')[0]!.entry.decision).toBe('2:2:2');
     expect(ofType(fresh, 'run').map((m) => m.run)).toEqual([
-      { level: 'Hall', result: 'complete', ticks: 3, playerDamageTaken: 0, damageByPrompt: {}, decisionsByPrompt: { v1: 1 } },
+      { level: 'Hall', result: 'complete', ticks: 3, playerDamageTaken: 0, damageByPrompt: {}, decisionsByPrompt: { v1: 1 }, damageByKind: {} },
     ]);
   });
 
