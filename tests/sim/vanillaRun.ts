@@ -11,9 +11,12 @@ import { DEFAULT_LOADOUT, createWorld, step, takeEvents } from '../../src/sim/wo
  * alarm runs and orders (decision ADR-006); before: level1 'dcc956b0', test 'cde9fdcc'.
  * Re-pinned in AI stage B Task 2 because guards and soldiers now fight from cover between shots (ADR-006); only the
  * TEST_LEVEL run takes cover, the level1 run never does and keeps its hash; before: test 'd6f36138'.
+ * Re-pinned in AI stage B Task 3 because Ratzenhuber fights on the move and his BossState gains `flankTick`, which
+ * hashWorld serializes even while he is inactive (ADR-006); TEST_LEVEL has no boss and keeps its hash; before: level1
+ * 'b73b0954'.
  */
 export const GOLDEN_HASH: Record<'level1' | 'test', string> = {
-  level1: 'b73b0954',
+  level1: '9e325ed9',
   test: 'e8946a7c',
 };
 
