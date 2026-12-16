@@ -106,12 +106,15 @@ once. A file given twice (same real path) is read once. It prints:
   ticks/s), the share of them that died and the player deaths its squads caused; with exactly two versions, the
   difference of the means with its interval; the player deaths no version got (runs that died minus the attributed
   ones, never below 0). Every version with n < 10 gets a `WARNING` line;
+- runs by level: the number of runs, the mean player damage per run by enemy kind (guard, soldier, dog, boss; over
+  the runs that carry `damageByKind`, a kind a run lacks counts 0) and the mean boss fight in seconds from his
+  activation (over the runs that have `bossFightTicks`). Run records from before these fields still count as runs;
 - counts of skipped malformed lines, decisions without an outcome (the page closed before its window ended, or the
   outcome was not logged) and outcomes without a decision.
 
-`--json` prints the same as one JSON object (`unattributedPlayerDeaths` for the deaths no version got). A file it
-cannot read exits 2. Strings from the logs (versions, orders, run results) are printed with every non-printable
-character as `?`, so a log line cannot drive the terminal.
+`--json` prints the same as one JSON object (`unattributedPlayerDeaths` for the deaths no version got, `runsByLevel`
+for the runs by level). A file it cannot read exits 2. Strings from the logs (versions, orders, run results, level
+names, enemy kinds) are printed with every non-printable character as `?`, so a log line cannot drive the terminal.
 
 Lifetime is reported per version only: lifetime records carry no order and no visibility, so the version x order x
 visibility table has n, mean score and player kills only. The +/- 1.96 * sd / sqrt(n) interval treats decisions as
