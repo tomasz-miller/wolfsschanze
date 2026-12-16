@@ -9,10 +9,12 @@ import { DEFAULT_LOADOUT, createWorld, step, takeEvents } from '../../src/sim/wo
  * Pinned hashes of vanilla play (no tactical advice), first taken at the branch's merge-base with main (256af0d), before
  * any change to the sim. Re-pinned deliberately in AI stage A Task 2 because guards and soldiers now run in chase,
  * alarm runs and orders (decision ADR-006); before: level1 'dcc956b0', test 'cde9fdcc'.
+ * Re-pinned in AI stage B Task 2 because guards and soldiers now fight from cover between shots (ADR-006); only the
+ * TEST_LEVEL run takes cover, the level1 run never does and keeps its hash; before: test 'd6f36138'.
  */
 export const GOLDEN_HASH: Record<'level1' | 'test', string> = {
   level1: 'b73b0954',
-  test: 'd6f36138',
+  test: 'e8946a7c',
 };
 
 export const VANILLA_TICKS = 3600;
