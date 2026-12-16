@@ -238,8 +238,10 @@ function move(world: World, b: Enemy, s: BossState): void {
 
 /**
  * setState for his aim and its end, keeping the stall bookkeeping of his walk (`stall`, `blockedBy`), which setState
- * clears: he aims every BOSS_PISTOL.cooldown, less than BLOCKED_REPATH_TIME, so without this a walk held up by the
- * player or a dog would never be planned again while he shoots.
+ * clears. move replans every REPATH_INTERVAL in any case; what this keeps is `blockedBy`, so that replan still routes
+ * round the enemy that held him up (pathTo), and `stall`, so a held-up walk is still dropped after BLOCKED_REPATH_TIME
+ * (walk): he aims every BOSS_PISTOL.cooldown, less than BLOCKED_REPATH_TIME, so a cleared stall would never get there
+ * while he shoots.
  */
 function enter(b: Enemy, state: 'attack' | 'chase'): void {
   const { stall, blockedBy } = b;
