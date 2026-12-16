@@ -94,9 +94,10 @@ export function bandTiles(world: World, b: Enemy, a: Arena): { tile: Vec2; steps
  * 1. Once BOSS_FLANK_EVERY seconds have passed since `flankTick` (the activation at first) he picks the far side of
  *    the player: the band tile (bandTiles) with the widest angle round the player from his own position, the first in
  *    row-major order on a tie; `flankTick` becomes this tick. The tile is stored as `s.goal` and kept until he stands
- *    on it. A goal he is still walking to when the time comes is kept while its centre is still in the band, so a
+ *    on it; arriving sets `flankTick` again, so he then holds (rules 2 and 3) for BOSS_FLANK_EVERY before the next
+ *    pick. A goal he is still walking to when the time comes is kept while its centre is still in the band, so a
  *    long way round is walked to its end and not turned back half-way (in a large arena the far side is more than
- *    BOSS_FLANK_EVERY away); the next pick then follows as soon as he arrives.
+ *    BOSS_FLANK_EVERY away), and replaced by a new pick otherwise.
  * 2. With no such goal, nearer than BOSS_RANGE, farther, or without line of sight: the band tile fewest flood steps
  *    away (row-major on a tie), so he backs away from a player who closes in and comes up to one who hides.
  * 3. Inside the band with line of sight: he holds.
@@ -107,7 +108,10 @@ export function bandTiles(world: World, b: Enemy, a: Arena): { tile: Vec2; steps
 export function bossGoal(world: World, b: Enemy, s: BossState): Vec2 {
   const p = world.player.pos;
   const here = { x: b.pos.x, y: b.pos.y };
-  if (s.goal && sameTile(b.pos, s.goal)) delete s.goal;
+  if (s.goal && sameTile(b.pos, s.goal)) {
+    delete s.goal;
+    s.flankTick = world.tick;
+  }
   const due = world.tick - s.flankTick >= FLANK_TICKS;
   if (s.goal && (!due || inBand(world, s.goal))) return { x: s.goal.x, y: s.goal.y };
   if (!due && inBand(world, b.pos)) return here;

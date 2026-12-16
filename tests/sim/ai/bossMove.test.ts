@@ -159,6 +159,36 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     expect(widest).toBeGreaterThan(90);
   });
 
+  it('after each move to the far side he holds for BOSS_FLANK_EVERY before the next', () => {
+    const w = fight({ x: 8.5, y: 4.5 });
+    const b = boss(w);
+    // Per tick: did he move? Two moves to the far side and the hold between them fit in 30 s.
+    const moving: boolean[] = [];
+    for (let t = 0; t < ticks(30); t++) {
+      const from = { ...b.pos };
+      tick(w);
+      moving.push(dist(from, b.pos) > 0);
+    }
+    // Runs of standing still that lie between two walks.
+    const holds: number[] = [];
+    let run = 0;
+    let walked = false;
+    for (const m of moving) {
+      if (!m) run++;
+      else {
+        if (walked && run > 0) holds.push(run);
+        walked = true;
+        run = 0;
+      }
+    }
+    expect(holds.length).toBeGreaterThanOrEqual(2);
+    // The goal is asked for every REPATH_INTERVAL (0.5 s), so a hold is BOSS_FLANK_EVERY give or take that.
+    for (const h of holds) {
+      expect(h).toBeGreaterThanOrEqual(ticks(BOSS_FLANK_EVERY - 0.5));
+      expect(h).toBeLessThanOrEqual(ticks(BOSS_FLANK_EVERY + 0.5));
+    }
+  });
+
   it('cornered with the player beside him he neither freezes nor leaves the arena, and keeps shooting', () => {
     const w = fight({ x: 11.5, y: 1.5 }, { x: 12.5, y: 1.5 });
     const b = boss(w);

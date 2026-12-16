@@ -154,6 +154,26 @@ describe('bossGoal', () => {
     expect('goal' in b.boss!).toBe(false);
   });
 
+  it('arriving restarts the wait: he holds BOSS_FLANK_EVERY on the far side, also after a walk longer than that', () => {
+    const { w, b } = active({ x: 8.5, y: 4.5 });
+    w.tick = FLANK_TICKS;
+    expect(bossGoal(w, b, b.boss!)).toEqual({ x: 5.5, y: 4.5 });
+    // He gets there long after the next time has come.
+    const arrived = 3 * FLANK_TICKS + 7;
+    b.pos = { x: 5.3, y: 4.6 };
+    w.tick = arrived;
+    expect(bossGoal(w, b, b.boss!)).toEqual(b.pos);
+    expect('goal' in b.boss!).toBe(false);
+    expect(b.boss!.flankTick).toBe(arrived);
+    w.tick = arrived + FLANK_TICKS - 1;
+    expect(bossGoal(w, b, b.boss!)).toEqual(b.pos);
+    expect('goal' in b.boss!).toBe(false);
+    // Then the far side again, from where he stands now.
+    w.tick = arrived + FLANK_TICKS;
+    expect(bossGoal(w, b, b.boss!)).toEqual({ x: 11.5, y: 4.5 });
+    expect(b.boss!.flankTick).toBe(arrived + FLANK_TICKS);
+  });
+
   it('with no band tile he heads for the arena tile nearest the player, as before', () => {
     const { w, b } = active({ x: 1.5, y: 3.5 });
     w.tick = FLANK_TICKS;
