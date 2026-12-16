@@ -195,6 +195,19 @@ export interface Enemy {
   boss?: BossState;
   /** Squad order drawn by applyAdvice (sim/ai/tactics.ts); unset (never `undefined`-valued) when there is none. */
   order?: ActiveOrder;
+  /**
+   * Cover from `lastSeen` chosen by coverSpot (sim/ai/cover.ts, AI stage B); unset (never `undefined`-valued) when there
+   * is none, and only chase, attack and pain keep it (see setState).
+   */
+  cover?: Cover;
+}
+
+/** A cover spot (AI stage B): a tile hidden from the player's last known position and a neighbour that sees it. */
+export interface Cover {
+  /** Centre of the tile hidden from `lastSeen`. */
+  tile: Vec2;
+  /** Centre of the neighbouring tile the enemy steps to to shoot: it sees `lastSeen` within ENEMY_ATTACK_RANGE. */
+  peek: Vec2;
 }
 
 /** State of a boss beyond the common enemy fields (Task 16). */

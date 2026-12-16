@@ -187,3 +187,8 @@ export const FLANK_FLOOD_MARGIN = 2;
 export const AMBUSH_DOOR_STEPS = 8;
 /** An ambusher waits this many tiles from its door along the door's axis (1 when that tile is taken). */
 export const AMBUSH_WAIT_DIST = 2;
+/**
+ * A cover spot (sim/ai/cover.ts, AI stage B) lies at most this many 4-neighbour steps over walkable tiles from the
+ * enemy's tile, so taking cover is a short dash, never a retreat across the room.
+ */
+export const COVER_STEPS = 4;
