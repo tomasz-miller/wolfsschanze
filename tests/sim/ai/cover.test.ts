@@ -5,7 +5,7 @@ import type { LevelObject } from '../../../src/level/types';
 import { coverSpot } from '../../../src/sim/ai/cover';
 import { setState } from '../../../src/sim/ai/state';
 import { hashWorld } from '../../../src/sim/hash';
-import { COVER_STEPS } from '../../../src/sim/tuning';
+import { COVER_STEPS, ENEMY_ATTACK_RANGE } from '../../../src/sim/tuning';
 import type { AiState, World } from '../../../src/sim/types';
 import { DEFAULT_LOADOUT, createWorld } from '../../../src/sim/world';
 
@@ -19,6 +19,8 @@ const DOOR = ['##########', '#........#', '#...#....#', '#...D....#', '#...#....
 const GAP = ['###########', '#.........#', '#.........#', '#...#.#...#', '#.........#', '#.........#', '###########'];
 // A long hall with a pillar at (11,3): the far west end lies beyond ENEMY_ATTACK_RANGE of (15.5,3.5).
 const HALL = ['##################', '#................#', '#................#', '#..........#.....#', '#................#', '##################'];
+// A long hall with a pillar at (7,3) that hides (5,3) from the east end of row 2.
+const RANGE = ['##################', '#................#', '#................#', '#......#.........#', '#................#', '##################'];
 // Two closed doors touching diagonally: (2,1) and (1,2) both block the diagonal from (1,1) to (2,2).
 const DIAGONAL_DOORS = ['#####', '#.D.#', '#D.##', '#.###', '#####'];
 
@@ -117,6 +119,17 @@ describe('coverSpot (AI stage B Task 1)', () => {
     // (3,2) and its neighbours 1 step away peek only at tiles farther than 10 from (15.5,3.5); (5,2) peeks NE (6,1).
     const w = mk(HALL, [guard(3.5, 2.5)], { x: 16.5, y: 1.5 });
     expect(coverSpot(w, w.enemies[0]!, { x: 15.5, y: 3.5 })).toEqual({ tile: c(5, 2), peek: c(6, 1) });
+  });
+
+  it('a peek exactly ENEMY_ATTACK_RANGE from lastSeen is allowed, one just beyond is not', () => {
+    expect(ENEMY_ATTACK_RANGE).toBe(10);
+    // The guard's own tile (5,3) is hidden behind the pillar. E and W are hidden too and S (5,4) sees it but lies
+    // sqrt(104) away, so N (5,2) is the first peek: exactly 10 from (15.5,2.5).
+    const at = mk(RANGE, [guard(5.5, 3.5)], { x: 16.5, y: 4.5 });
+    expect(coverSpot(at, at.enemies[0]!, { x: 15.5, y: 2.5 })).toEqual({ tile: c(5, 3), peek: c(5, 2) });
+    // A hair farther and N is out of range too; the first diagonal, SE (6,4), sees it 9.23 away.
+    const beyond = mk(RANGE, [guard(5.5, 3.5)], { x: 16.5, y: 4.5 });
+    expect(coverSpot(beyond, beyond.enemies[0]!, { x: 15.51, y: 2.5 })).toEqual({ tile: c(5, 3), peek: c(6, 4) });
   });
 
   it('ties go to smaller y, then x', () => {

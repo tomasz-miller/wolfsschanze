@@ -26,6 +26,7 @@ import {
 import type { ActiveOrder, Enemy, World } from '../types';
 import { updateRatzenhuber } from './bosses/ratzenhuber';
 import { attackReady, dogBite, tryStartAttack, updateAttack, updatePain } from './combat';
+import { coverSpot } from './cover';
 import { findPath, isDecorOnlyTile, isWalkable } from './pathfind';
 import { canSee, lineOfSight } from './perception';
 import { becomeAlerted, isOnDuty, setState, startChase } from './state';
@@ -400,11 +401,16 @@ function chase(world: World, e: Enemy): void {
     // An ambush is over once the player is in sight (R6); the chase goes on as vanilla.
     if (e.order?.kind === 'ambush') delete e.order;
   }
+  // An order that takes no cover (a fallBack, flank or ambush on its way, a reckless push) ends any cover at once.
+  if (!usesCover(e)) delete e.cover;
 
   // A fallBack, flank or ambush on its way walks there instead of holding (R5, R6); only a dog's ready bite in range
   // comes first. Without a path the order is dropped here (a flank without a spot becomes a push) and the hold below
   // already uses the distance that applies now.
   if (walksToTarget(e.order) && !(e.kind === 'dog' && canBite(world, e)) && goToTarget(world, e)) return;
+
+  // A guard or soldier between shots fights from cover (AI stage B) instead of holding in the open.
+  if (fightFromCover(world, e, sees)) return;
 
   // A dog closes in to bite range (R12c); the others hold at CHASE_HOLD_DIST, or where their squad order says.
   const hold = e.kind === 'dog' ? DOG_MELEE_RANGE : chaseHoldDist(e);
@@ -444,6 +450,107 @@ function chase(world: World, e: Enemy): void {
     e.path = path.length > 0 ? path : [goal];
   }
   if (advance(world, e, goal) && !sees) setState(e, 'search');
+}
+
+/**
+ * True if `e` fights from cover in chase (AI stage B): a guard or soldier with no squad order, with a `push` that is not
+ * reckless (aggression below 2), or with a `raiseAlarm` (until it is resolved). fallBack, flank and ambush walk to their
+ * own target and a reckless push presses on, so they never take cover; dogs and the boss never do.
+ */
+export function usesCover(e: Enemy): boolean {
+  if (e.kind !== 'guard' && e.kind !== 'soldier') return false;
+  const o = e.order;
+  return o === undefined || (o.kind === 'push' && o.aggression < 2) || o.kind === 'raiseAlarm';
+}
+
+/** True if another living enemy has its centre in the tile of `p`. */
+function tileTaken(world: World, e: Enemy, p: Vec2): boolean {
+  return world.enemies.some((o) => o !== e && o.state !== 'dead' && sameTile(o.pos, p));
+}
+
+/** Gives up `e`'s cover with nothing moved: the path goes and the chase plans again at once (see dropPath). */
+function leaveCover(e: Enemy): void {
+  delete e.cover;
+  dropPath(e);
+}
+
+/**
+ * Cover in chase (AI stage B Task 2) for an enemy that usesCover; any other loses its `cover` here. Runs after the
+ * reflexes (a ready shot at a visible player in range, see chase) and after an order's walk to its target.
+ * - Picking: while it sees the player with its cooldown running, without cover or with a cover tile that lineOfSight
+ *   now reaches from `lastSeen`, it asks coverSpot once `repath` has run out. A cover found takes the REPATH_INTERVAL
+ *   slot and plans its walk at once; none found drops an exposed cover and leaves `repath` alone, so the chase goes on
+ *   exactly as without cover (spec 4). So a cover is picked at most once per REPATH_INTERVAL.
+ * - With cover it heads for the peek tile once its cooldown is ready (the reflex shoots as soon as it sees the player on
+ *   the way; after the attack it comes back here and walks back). On the peek it turns to `lastSeen` and shoots
+ *   (tryStartAttack) if it now sees the player. Otherwise it heads for the cover tile, where it stands facing
+ *   `lastSeen`, also without sight of the player. One step between the two tiles is walked straight; anything farther
+ *   goes through findPath (at most once per REPATH_INTERVAL) and advance, like walkOrder.
+ * - It gives up the cover, with nothing moved, when its goal tile holds another living enemy, when no path leads there,
+ *   or when it stands on the peek with its cooldown ready and cannot shoot (no sight of the player, or out of range):
+ *   the chase goes on in the same tick (to `lastSeen` without sight, spec 3). Stuck on the way (advance gives up) it
+ *   gives it up after this tick's move, and the chase takes over next tick.
+ * Uses only `lastSeen`, never the player's true position, and draws no rng value. Returns true when cover took this tick.
+ */
+function fightFromCover(world: World, e: Enemy, sees: boolean): boolean {
+  const seen = e.lastSeen;
+  if (!usesCover(e) || !seen) {
+    delete e.cover;
+    return false;
+  }
+  const ready = attackReady(e);
+  let picked = false;
+  if (sees && !ready && e.repath <= 0 && (e.cover === undefined || lineOfSight(world, e.cover.tile, seen))) {
+    const cover = coverSpot(world, e, seen);
+    if (cover) {
+      e.cover = cover;
+      e.repath = REPATH_INTERVAL;
+      e.path = [];
+      picked = true;
+    } else {
+      delete e.cover;
+    }
+  }
+  const cover = e.cover;
+  if (!cover) return false;
+  const goal = ready ? cover.peek : cover.tile;
+  if (tileTaken(world, e, goal)) {
+    leaveCover(e);
+    return false;
+  }
+  if (e.path.length === 0 && e.giveWay === 0 && dist(e.pos, goal) <= ARRIVE_EPS) {
+    e.angle = angleTo(e.pos, seen);
+    if (ready) {
+      // On the peek it turns to `lastSeen` (it walked out facing its path) and shoots if it now sees the player in range.
+      if (canSee(world, e)) {
+        e.lastSeen = { x: world.player.pos.x, y: world.player.pos.y };
+        if (tryStartAttack(world, e)) return true;
+      }
+      leaveCover(e);
+      return false;
+    }
+    e.blocked = 0;
+    e.blockedBy = undefined;
+    e.stall = 0;
+    return true;
+  }
+  const last = e.path[e.path.length - 1];
+  if ((last === undefined || !sameTile(last, goal)) && e.giveWay === 0) {
+    if (sameTile(e.pos, cover.tile) || sameTile(e.pos, cover.peek)) {
+      // Within the cover's two tiles: coverSpot checked the step between them (no corner cutting).
+      e.path = [goal];
+    } else if (picked || e.repath <= 0) {
+      e.repath = REPATH_INTERVAL;
+      const path = findPath(world, e.pos, goal);
+      if (path === null) {
+        leaveCover(e);
+        return false;
+      }
+      e.path = path.length > 0 ? path : [goal];
+    }
+  }
+  if (advance(world, e, goal)) leaveCover(e);
+  return true;
 }
 
 /** How a walk to an order's goal went this tick (see walkOrder). */
