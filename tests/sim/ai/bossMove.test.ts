@@ -205,6 +205,35 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     expect(shots).toBeGreaterThanOrEqual(4);
   });
 
+  it('gives up a far-side goal the player steps onto, and never walks up to him', () => {
+    const w = fight({ x: 8.5, y: 4.5 });
+    const b = boss(w);
+    const s = b.boss!;
+    const p = w.player.pos;
+    // The first far-side pick, straight across the player.
+    while (s.goal === undefined && w.tick < ticks(BOSS_FLANK_EVERY + 1)) tick(w);
+    expect(s.goal).toEqual({ x: 5.5, y: 4.5 });
+    const picked = s.flankTick;
+    // The player is on the goal tile from now on (moved by hand: the boss always knows where he is).
+    p.x = 5.5;
+    p.y = 4.5;
+    for (let t = 0; t <= ticks(REPATH_INTERVAL); t++) tick(w);
+    // Within one REPATH_INTERVAL the goal is gone, with no new pick, and he walks to a tile of the band.
+    expect('goal' in s).toBe(false);
+    expect(s.flankTick).toBe(picked);
+    const to = b.path[b.path.length - 1] ?? b.pos;
+    expect(dist(to, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    expect(dist(to, p)).toBeLessThanOrEqual(BOSS_RANGE[1]);
+    let min = dist(b.pos, p);
+    for (let t = 0; t < ticks(4); t++) {
+      tick(w);
+      min = Math.min(min, dist(b.pos, p));
+      if (s.goal) expect(dist(s.goal, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    }
+    // Before, he kept walking to the player's tile until the next flank time and got within 1.81 tiles.
+    expect(min).toBeGreaterThanOrEqual(BOSS_RANGE[0] - 1);
+  });
+
   it('with a still player right beside him he backs off round the player instead of pushing into him', () => {
     // Regression: his nearest band tiles are south of the player, and the last-resort path went through the
     // player's tile, so he pushed into a player who stood still for good (each aim reset his stall timer).

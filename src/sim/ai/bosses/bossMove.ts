@@ -66,22 +66,29 @@ function inBand(world: World, at: Vec2): boolean {
 }
 
 /**
+ * True if the boss may fight from the tile with centre `tile`: in the band (inBand), not the player's tile and with no
+ * other living enemy's centre on it.
+ */
+function fightTile(world: World, b: Enemy, tile: Vec2): boolean {
+  if (sameTile(tile, world.player.pos) || !inBand(world, tile)) return false;
+  return !world.enemies.some((e) => e !== b && e.state !== 'dead' && sameTile(e.pos, tile));
+}
+
+/**
  * The tiles the boss may fight from (AI stage B), in row-major order, each with its flood steps from his own tile:
- * arena tiles he can reach (arenaReach) whose centre lies within BOSS_RANGE of the player with line of sight to him
- * (inBand), except the player's tile and the tile of any other living enemy. His own tile may be one.
+ * arena tiles he can reach (arenaReach) whose centre lies within BOSS_RANGE of the player with line of sight to him,
+ * except the player's tile and the tile of any other living enemy (fightTile). His own tile may be one.
  */
 export function bandTiles(world: World, b: Enemy, a: Arena): { tile: Vec2; steps: number }[] {
   const { width } = world.grid;
   const reach = arenaReach(world, b, a);
-  const p = world.player.pos;
   const out: { tile: Vec2; steps: number }[] = [];
   for (let y = a.y0; y <= a.y1; y++) {
     for (let x = a.x0; x <= a.x1; x++) {
       const steps = reach[y * width + x]!;
       if (steps < 0) continue;
       const tile = { x: x + 0.5, y: y + 0.5 };
-      if (sameTile(tile, p) || !inBand(world, tile)) continue;
-      if (world.enemies.some((e) => e !== b && e.state !== 'dead' && sameTile(e.pos, tile))) continue;
+      if (!fightTile(world, b, tile)) continue;
       out.push({ tile, steps });
     }
   }
@@ -95,9 +102,12 @@ export function bandTiles(world: World, b: Enemy, a: Arena): { tile: Vec2; steps
  *    the player: the band tile (bandTiles) with the widest angle round the player from his own position, the first in
  *    row-major order on a tie; `flankTick` becomes this tick. The tile is stored as `s.goal` and kept until he stands
  *    on it; arriving sets `flankTick` again, so he then holds (rules 2 and 3) for BOSS_FLANK_EVERY before the next
- *    pick. A goal he is still walking to when the time comes is kept while its centre is still in the band, so a
- *    long way round is walked to its end and not turned back half-way (in a large arena the far side is more than
- *    BOSS_FLANK_EVERY away), and replaced by a new pick otherwise.
+ *    pick. A goal he is still walking to is kept, also when the time comes, only while he may still fight from it
+ *    (fightTile: in the band, not the player's tile, no other living enemy on it), so a long way round is walked to
+ *    its end and not turned back half-way (in a large arena the far side is more than BOSS_FLANK_EVERY away). A goal
+ *    that no longer qualifies (the player walked up to it or out of its sight, a dog stands on it) is dropped at
+ *    once: when the time has come a new far side is picked, otherwise rules 2 and 3 apply with no new pick and
+ *    `flankTick` unchanged, so he never walks on towards a tile next to the player.
  * 2. With no such goal, nearer than BOSS_RANGE, farther, or without line of sight: the band tile fewest flood steps
  *    away (row-major on a tie), so he backs away from a player who closes in and comes up to one who hides.
  * 3. Inside the band with line of sight: he holds.
@@ -113,7 +123,8 @@ export function bossGoal(world: World, b: Enemy, s: BossState): Vec2 {
     s.flankTick = world.tick;
   }
   const due = world.tick - s.flankTick >= FLANK_TICKS;
-  if (s.goal && (!due || inBand(world, s.goal))) return { x: s.goal.x, y: s.goal.y };
+  if (s.goal && !fightTile(world, b, s.goal)) delete s.goal;
+  if (s.goal) return { x: s.goal.x, y: s.goal.y };
   if (!due && inBand(world, b.pos)) return here;
   const band = bandTiles(world, b, s.arena);
   if (band.length === 0) {
