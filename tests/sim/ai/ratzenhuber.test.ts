@@ -269,8 +269,9 @@ describe('Ratzenhuber fighting (R16b, R16c)', () => {
       run(w, 1);
       expect(inside(b.pos)).toBe(true);
     }
-    // He holds on the arena tile nearest the player.
-    expect([Math.floor(b.pos.x), Math.floor(b.pos.y)]).toEqual([5, 3]);
+    // He ends in the arena's west column, the one nearest the player; since AI stage B he changes tiles within it
+    // every BOSS_FLANK_EVERY, so the row depends on the moment.
+    expect(Math.floor(b.pos.x)).toBe(5);
   });
 
   it('never enters pain; hits are applied normally', () => {
