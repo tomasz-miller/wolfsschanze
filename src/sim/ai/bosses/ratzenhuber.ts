@@ -32,6 +32,9 @@ const STALL_EPS = 1e-6;
 /** Ticks between two periodic dog releases, counted from the activation tick. */
 const DOG_TICKS = Math.round(BOSS_DOG_INTERVAL / DT);
 
+/** Tiles round his own: the most first steps a path search can be asked to do without. */
+const NEIGHBOURS = 8;
+
 /** Ticks between the start of an aim and its shot. */
 const AIM_TICKS = Math.round(AIM_TIME / DT);
 
@@ -138,6 +141,24 @@ function walk(world: World, b: Enemy): void {
   }
 }
 
+/** Centre distance at which the boss and the player touch. */
+const TOUCH = ENEMY_RADIUS + PLAYER_RADIUS;
+/** Slack of the touch test, so a walk along the player's side at exactly TOUCH is not taken for one into him. */
+const TOUCH_EPS = 1e-6;
+
+/**
+ * True if the straight walk from `from` to `to` runs into the player: somewhere along it the boss would be nearer the
+ * player than TOUCH, and nearer than he is at `from` (a walk away from a player he already touches is free).
+ */
+function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - from.x) * dx + (p.y - from.y) * dy) / len2));
+  const nearest = Math.hypot(from.x + t * dx - p.x, from.y + t * dy - p.y);
+  return nearest < Math.min(TOUCH, dist(from, p)) - TOUCH_EPS;
+}
+
 /**
  * A path over arena floor to `goal` (findPath with an arena filter, so he never leaves the arena or opens a door). He
  * walks round the player, not through him. The searches, the first path found wins:
@@ -146,6 +167,10 @@ function walk(world: World, b: Enemy): void {
  * 3. plain arena floor, the last resort (the goal is the player's own tile, or the player stands in the only gap).
  * Each is tried first without the tile of the enemy that held him up (`blockedBy`), then with it, so a dog in the way
  * never sends him through the player while a route clear of the player exists.
+ * A path whose first step runs into the player's body (intoPlayer: the player stands between him and the first node,
+ * in his own tile or on the edge of the next) is not taken either: the search is repeated without that first tile,
+ * at most once for each of his eight neighbours. With every way out through the player there is no path and he
+ * stands where he is, so he never pushes into a player who stands still.
  */
 function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const p = world.player.pos;
@@ -157,10 +182,17 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const blocker = b.blockedBy === undefined ? undefined : world.enemies.find((e) => e.id === b.blockedBy);
   const avoid = blocker ? { x: Math.floor(blocker.pos.x), y: Math.floor(blocker.pos.y) } : undefined;
   for (const filter of [clear, beside, floor]) {
-    const path =
-      findPath(world, b.pos, goal, MAX_PATH_NODES, avoid, filter) ||
-      (avoid && findPath(world, b.pos, goal, MAX_PATH_NODES, undefined, filter));
-    if (path) return path;
+    for (const around of avoid ? [avoid, undefined] : [undefined]) {
+      const closed: Vec2[] = [];
+      const open = (x: number, y: number): boolean => filter(x, y) && !closed.some((c) => c.x === x && c.y === y);
+      for (let tries = 0; tries <= NEIGHBOURS; tries++) {
+        const path = findPath(world, b.pos, goal, MAX_PATH_NODES, around, open);
+        if (!path) break;
+        const first = path[0];
+        if (!first || !intoPlayer(b.pos, first, p)) return path;
+        closed.push({ x: Math.floor(first.x), y: Math.floor(first.y) });
+      }
+    }
   }
   return [];
 }

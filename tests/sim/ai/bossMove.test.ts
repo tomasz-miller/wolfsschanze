@@ -8,7 +8,7 @@ import type { LevelSource } from '../../../src/level/types';
 import { damageEnemy } from '../../../src/sim/ai/combat';
 import { lineOfSight } from '../../../src/sim/ai/perception';
 import { hashWorld } from '../../../src/sim/hash';
-import { AIM_TIME, BLOCKED_REPATH_TIME, BOSS_FLANK_EVERY, BOSS_PISTOL, BOSS_RANGE } from '../../../src/sim/tuning';
+import { AIM_TIME, BLOCKED_REPATH_TIME, BOSS_FLANK_EVERY, BOSS_PISTOL, BOSS_RANGE, REPATH_INTERVAL } from '../../../src/sim/tuning';
 import type { Command, Enemy, SimEvent, World } from '../../../src/sim/types';
 import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../../src/sim/world';
 
@@ -224,19 +224,48 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     expect(lineOfSight(w, b.pos, p)).toBe(true);
   });
 
+  it('touching a still player who stands between him and his way out, he leaves by another way', () => {
+    // Both in tile (9,4), the player south-west of him, where the shortest way to his far-side goal starts.
+    // Walking on into the player held him there for good.
+    const w = fight({ x: 9.16, y: 4.62 }, { x: 9.43, y: 4.14 });
+    const b = boss(w);
+    const p = w.player.pos;
+    b.boss!.goal = { x: 5.5, y: 6.5 };
+    let moved = 0;
+    for (let t = 0; t < ticks(8); t++) {
+      const from = { ...b.pos };
+      tick(w);
+      expect(inArena(b.pos)).toBe(true);
+      if (t < ticks(1)) moved += dist(from, b.pos);
+    }
+    // He is on his way within the first second (he walks 1.4 tiles a second).
+    expect(moved).toBeGreaterThan(0.5);
+    expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    // He stands on the far-side tile he was walking to, reached the long way round the north pillar.
+    expect([Math.floor(b.pos.x), Math.floor(b.pos.y)]).toEqual([5, 6]);
+    expect('goal' in b.boss!).toBe(false);
+  });
+
+  /** Two halves joined by a one-tile gap at (4,2); the arena is both. */
+  const GAP: LevelSource = {
+    id: 'gap',
+    name: 'Gap',
+    grid: ['#########', '#...#...#', '#.......E', '#...#...#', '#########'],
+    objects: [{ type: 'boss', id: 'ratzenhuber', x: 2.5, y: 2.5, facing: 'W', arena: { x0: 1, y0: 1, x1: 7, y1: 3 } }],
+    player: { x: 1.5, y: 2.5, facing: 'E' },
+  };
+
   it('keeps the stall of a blocked walk across his aims, so it reaches BLOCKED_REPATH_TIME while he shoots', () => {
-    // Two halves joined by a one-tile gap with the player standing in it, and a goal beyond him: the last-resort
-    // path through the player's tile is the only one, and the player holds him up for good.
-    const level: LevelSource = {
-      id: 'gap',
-      name: 'Gap',
-      grid: ['#########', '#...#...#', '#.......E', '#...#...#', '#########'],
-      objects: [{ type: 'boss', id: 'ratzenhuber', x: 1.5, y: 2.5, facing: 'E', arena: { x0: 1, y0: 1, x1: 7, y1: 3 } }],
-      player: { x: 4.5, y: 2.5, facing: 'W' },
-    };
-    const w = createWorld(parseLevel(level), 4, DEFAULT_LOADOUT);
+    // A guard stands in the gap with his back to the player and never notices him; the boss's goal is beyond the
+    // gap, so the guard holds him up for good while he shoots at the player behind him.
+    const w = createWorld(
+      parseLevel({ ...GAP, objects: [...GAP.objects, { type: 'enemy', kind: 'guard', x: 4.5, y: 2.5, facing: 'E' }] }),
+      4,
+      DEFAULT_LOADOUT,
+    );
     w.player.god = true;
     const b = boss(w);
+    const guard = w.enemies.find((e) => e.kind === 'guard')!;
     damageEnemy(w, b.id, 1);
     takeEvents(w);
     b.boss!.goal = { x: 7.5, y: 2.5 };
@@ -244,18 +273,43 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     let longest = 0;
     let replans = 0;
     let stall = 0;
-    for (let t = 0; t < ticks(4); t++) {
+    for (let t = 0; t < ticks(5); t++) {
       for (const e of tick(w)) if (e.t === 'shot' && e.by === b.id) shots++;
       longest = Math.max(longest, b.stall);
       // The stall timer starts again only when the path was dropped for a new plan.
       if (b.stall < stall) replans++;
       stall = b.stall;
-      expect(b.boss!.goal).toEqual({ x: 7.5, y: 2.5 });
+      if (b.stall > 0) expect(b.blockedBy).toBe(guard.id);
     }
+    expect(guard.state).toBe('stand');
+    expect(b.boss!.goal).toEqual({ x: 7.5, y: 2.5 });
     expect(shots).toBeGreaterThanOrEqual(3);
     expect(longest).toBeGreaterThan(BLOCKED_REPATH_TIME - 2 * DT);
-    expect(replans).toBeGreaterThanOrEqual(1);
-    expect(replans).toBeLessThanOrEqual(3);
+    expect(replans).toBeGreaterThanOrEqual(2);
+    expect(replans).toBeLessThanOrEqual(4);
+  });
+
+  it('with the player in the only gap to his goal he walks up to him and stops, without pushing', () => {
+    const w = createWorld(parseLevel(GAP), 4, DEFAULT_LOADOUT);
+    w.player.god = true;
+    w.player.pos = { x: 4.5, y: 2.5 };
+    const b = boss(w);
+    b.pos = { x: 1.5, y: 2.5 };
+    damageEnemy(w, b.id, 1);
+    takeEvents(w);
+    b.boss!.goal = { x: 7.5, y: 2.5 };
+    const p = w.player.pos;
+    let pushing = 0;
+    for (let t = 0; t < ticks(6); t++) {
+      tick(w);
+      // Held up by the player: a path, and no progress along it.
+      if (b.path.length > 0 && b.stall > 0) pushing++;
+    }
+    // The last-resort path through the player's tile brings him up to the player; touching him, every way on is
+    // through the player and he stands. He pushes at most until the next REPATH_INTERVAL plan.
+    expect(dist(b.pos, p)).toBeLessThan(1.5);
+    expect(b.path).toEqual([]);
+    expect(pushing).toBeLessThanOrEqual(ticks(REPATH_INTERVAL));
   });
 
   // Through the door, round the arena past both pillars, across its middle and back out to the start room.
