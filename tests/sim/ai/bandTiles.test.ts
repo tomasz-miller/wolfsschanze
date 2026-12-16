@@ -134,14 +134,21 @@ describe('bossGoal', () => {
     expect(b.boss!.flankTick).toBe(FLANK_TICKS);
   });
 
-  it('a goal that left the band is replaced when the time has come, and dropped on arrival', () => {
+  it('a goal that left the band is dropped at once, replaced when the time has come, and dropped on arrival', () => {
     const { w, b } = active({ x: 8.5, y: 4.5 });
     w.tick = FLANK_TICKS;
     bossGoal(w, b, b.boss!);
-    // The player walks up to the goal tile: before the next time the goal stays, then a new far side is picked.
+    // The player walks up to the goal tile. Before the next time the goal is dropped with no new pick, and he holds
+    // on his own tile, which is in the band (AI-B spec criterion 6: a goal is kept only while it lies in the band).
     w.player.pos = { x: 6.5, y: 4.5 };
     w.tick = 2 * FLANK_TICKS - 1;
-    expect(bossGoal(w, b, b.boss!)).toEqual({ x: 5.5, y: 4.5 });
+    const back = bossGoal(w, b, b.boss!);
+    expect('goal' in b.boss!).toBe(false);
+    expect(b.boss!.flankTick).toBe(FLANK_TICKS);
+    expect(bandTiles(w, b, b.boss!.arena).map((c) => key(c.tile))).toContain(key(back));
+    expect(dist(back, w.player.pos)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    expect(back).toEqual(b.pos);
+    // Then a new far side is picked.
     w.tick = 2 * FLANK_TICKS;
     const next = bossGoal(w, b, b.boss!);
     expect(next).not.toEqual({ x: 5.5, y: 4.5 });
