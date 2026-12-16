@@ -275,6 +275,27 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     expect('goal' in b.boss!).toBe(false);
   });
 
+  it('against a wall with a still player touching him, he slips out along the wall', () => {
+    // He stands against the north wall of the arena, the player right below him, 0.56 away. East and west along the
+    // wall are free, but the first nodes that way are tile centres 0.2 south of him, so the walk there passes the
+    // player at 0.549, a hair inside touching: taken for a walk into the player, it left him with no path for good.
+    const w = fight({ x: 7.5, y: 1.86 }, { x: 7.5, y: 1.3 });
+    const b = boss(w);
+    const p = w.player.pos;
+    let pushing = 0;
+    for (let t = 0; t < ticks(4); t++) {
+      tick(w);
+      expect(inArena(b.pos)).toBe(true);
+      if (b.path.length > 0 && b.stall > 0) pushing++;
+      // On his way within the first second.
+      if (t === ticks(1)) expect(dist(b.pos, { x: 7.5, y: 1.3 })).toBeGreaterThan(0.5);
+    }
+    expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
+    expect(lineOfSight(w, b.pos, p)).toBe(true);
+    // He slides past the player's side, he does not push into him.
+    expect(pushing).toBeLessThanOrEqual(ticks(REPATH_INTERVAL));
+  });
+
   /** Two halves joined by a one-tile gap at (4,2); the arena is both. */
   const GAP: LevelSource = {
     id: 'gap',

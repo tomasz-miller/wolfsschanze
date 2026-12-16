@@ -9,6 +9,7 @@ import {
   BOSS_DOG_INTERVAL,
   BOSS_DOGS_ALIVE,
   BOSS_DOGS_TOTAL,
+  BOSS_GRAZE,
   BOSS_PISTOL,
   ENEMY_ATTACK_RANGE,
   ENEMY_RADIUS,
@@ -143,12 +144,10 @@ function walk(world: World, b: Enemy): void {
 
 /** Centre distance at which the boss and the player touch. */
 const TOUCH = ENEMY_RADIUS + PLAYER_RADIUS;
-/** Slack of the touch test, so a walk along the player's side at exactly TOUCH is not taken for one into him. */
-const TOUCH_EPS = 1e-6;
-
 /**
- * True if the straight walk from `from` to `to` runs into the player: somewhere along it the boss would be nearer the
- * player than TOUCH, and nearer than he is at `from` (a walk away from a player he already touches is free).
+ * True if the straight walk from `from` to `to` runs into the player: somewhere along it the boss would be more than
+ * BOSS_GRAZE nearer the player than touching him, or than he is at `from` if he is nearer already (a walk away from a
+ * player he touches is free, and so is one that only grazes the player's side: the actor collision slides him past).
  */
 function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
   const dx = to.x - from.x;
@@ -156,7 +155,7 @@ function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
   const len2 = dx * dx + dy * dy;
   const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - from.x) * dx + (p.y - from.y) * dy) / len2));
   const nearest = Math.hypot(from.x + t * dx - p.x, from.y + t * dy - p.y);
-  return nearest < Math.min(TOUCH, dist(from, p)) - TOUCH_EPS;
+  return nearest < Math.min(TOUCH, dist(from, p)) - BOSS_GRAZE;
 }
 
 /**
@@ -169,8 +168,9 @@ function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
  * never sends him through the player while a route clear of the player exists.
  * A path whose first step runs into the player's body (intoPlayer: the player stands between him and the first node,
  * in his own tile or on the edge of the next) is not taken either: the search is repeated without that first tile,
- * at most once for each of his eight neighbours. With every way out through the player there is no path and he
- * stands where he is, so he never pushes into a player who stands still.
+ * at most once for each of his eight neighbours. A first step that only grazes the player's side (BOSS_GRAZE) is
+ * taken, so against a wall he still slips out along it. With every way out through the player (pinned in a corner)
+ * there is no path and he stands where he is, so he never pushes into a player who stands still.
  */
 function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const p = world.player.pos;

@@ -121,6 +121,12 @@ export const BOSS_DOGS_TOTAL = 6;
 export const BOSS_RANGE = [3, 6] as const;
 /** Seconds between two of Ratzenhuber's moves to the far side of the player (AI stage B). A starting value. */
 export const BOSS_FLANK_EVERY = 4;
+/**
+ * How far inside touching the player, in tiles, a planned step of Ratzenhuber's may pass and still count as a walk
+ * past the player's side, not into him (AI stage B): the bodies slide past each other there. Without it a tile centre
+ * a little to the player's side of his way out is refused, and against a wall he stands for good.
+ */
+export const BOSS_GRAZE = 0.05;
 
 /** A player firearm shot is heard by enemies at most this many tiles away along passable tiles (R13a). */
 export const NOISE_MAX_DIST = 20;
