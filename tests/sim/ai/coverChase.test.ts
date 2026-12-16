@@ -6,7 +6,7 @@ import { usesCover } from '../../../src/sim/ai/fsm';
 import { lineOfSight } from '../../../src/sim/ai/perception';
 import { squadOf } from '../../../src/sim/ai/tactics';
 import { hashWorld } from '../../../src/sim/hash';
-import { CHASE_HOLD_DIST, ORDER_TTL, REPATH_INTERVAL } from '../../../src/sim/tuning';
+import { BLOCKED_REPATH_TIME, CHASE_HOLD_DIST, ENEMY_RADIUS, ORDER_TTL, REPATH_INTERVAL } from '../../../src/sim/tuning';
 import type { ActiveOrder, Command, Enemy, OrderId, SimEvent, World } from '../../../src/sim/types';
 import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../../src/sim/world';
 
@@ -19,6 +19,8 @@ const OPEN = ['##########', '#........#', '#........#', '#........#', '#........
 const PLAYER = { x: 7.5, y: 3.5 };
 const COVER = { tile: { x: 4.5, y: 2.5 }, peek: { x: 5.5, y: 2.5 } };
 const REPATH_TICKS = Math.round(REPATH_INTERVAL * 60);
+const BLOCKED_TICKS = Math.round(BLOCKED_REPATH_TIME * 60);
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 function mk(grid: string[], objects: LevelObject[], player: Vec2 = PLAYER, seed = 11): World {
   const level = parseLevel({ id: 't', name: 'T', grid, objects, player: { ...player, facing: 'W' } });
@@ -214,6 +216,65 @@ describe('cover in chase (AI stage B Task 2)', () => {
     until(w, () => e.state === 'attack' || !sameTile(e.pos, from), 120);
     expect('cover' in e).toBe(false);
     expect(other.state).toBe('stand');
+  });
+
+  it('jammed on the way to its peek by an enemy with no way round, it drops cover and chases on', () => {
+    // A second guard far away, not a partner, facing away from the player.
+    const { w, e } = afterFirstShot([guard(4.5, 1.5), guard(1.5, 5.5, 'W')]);
+    until(w, () => at(e, COVER.tile), 90);
+    const other = w.enemies[1]!;
+    // The player moves to (6.5,4.5), which the pillar hides from the cover tile and the peek: no shot on the way.
+    w.player.pos = { x: 6.5, y: 4.5 };
+    until(w, () => e.cooldown <= 1e-9, 200);
+    // The cooldown has just run out and the guard has taken its first step to the peek. The other guard now stands in
+    // the corner of the cover tile, right in that step: its centre is not on the peek tile (the goal now), so the
+    // cover is not given up for a taken tile, and it shares the guard's tile, so there is no path round it.
+    expect(e.pos.x - COVER.tile.x).toBeLessThan(0.05);
+    other.pos = { x: e.pos.x + 0.45, y: 2.9 };
+    other.angle = Math.PI;
+    expect(sameTile(other.pos, COVER.tile)).toBe(true);
+    expect(Math.hypot(other.pos.x - e.pos.x, other.pos.y - e.pos.y)).toBeGreaterThan(2 * ENEMY_RADIUS);
+    // Held up, it keeps the cover for BLOCKED_REPATH_TIME, then gives it up as stuck.
+    let held = 0;
+    until(
+      w,
+      () => {
+        if ('cover' in e) held++;
+        return !('cover' in e);
+      },
+      BLOCKED_TICKS + 60,
+    );
+    expect(held).toBeGreaterThanOrEqual(BLOCKED_TICKS - 2);
+    expect(e.state).toBe('chase');
+    expect(sameTile(e.pos, COVER.tile)).toBe(true);
+    expect(e.blockedBy).toBeUndefined();
+    expect(other.state).toBe('stand');
+    // The way free again, the chase goes on at once: it leaves the cover tile for the player's last known position.
+    other.pos = { x: 1.5, y: 5.5 };
+    until(w, () => !sameTile(e.pos, COVER.tile), 60);
+    expect(e.state).toBe('chase');
+    expect('cover' in e).toBe(false);
+  });
+
+  it('with no path to its cover tile it drops cover and chases in the same tick', () => {
+    // The PILLAR room with a pocket (10,1) behind a locked brass door (9,1).
+    const grid = ['############', '#........B.#', '#........###', '#....#...###', '#........###', '#........###', '############'];
+    const w = mk(grid, [guard(4.5, 1.5)]);
+    const e = w.enemies[0]!;
+    until(w, (ev) => shotsBy(ev, e.id).length > 0);
+    until(w, () => e.cover !== undefined, 5);
+    until(w, () => e.repath <= 0, REPATH_TICKS + 1);
+    expect(e.cooldown).toBeGreaterThan(0.1);
+    // Its cover is now the pocket: hidden from the player, and behind the locked door there is no path to it.
+    e.cover = { tile: { x: 10.5, y: 1.5 }, peek: { x: 8.5, y: 1.5 } };
+    e.path = [];
+    const from = { ...e.pos };
+    tick(w);
+    expect('cover' in e).toBe(false);
+    expect(e.state).toBe('chase');
+    // The vanilla chase ran in the same tick: it sees the player and closes in on him.
+    expect(e.pos).not.toEqual(from);
+    expect(dist(e.pos, PLAYER)).toBeLessThan(dist(from, PLAYER));
   });
 
   it('flank, fallBack, ambush and reckless push ignore cover; an order arriving deletes cover', () => {
