@@ -14,6 +14,9 @@ old decisions into the comparison. Move older logs out of runs/ first (or name t
   that died, player deaths the version's squads caused; the difference of means when there are exactly two versions;
   the player deaths no version got (runs that died minus the attributed ones, never below 0); a warning for every
   version with fewer than MIN_N decisions;
+- runs by level (AI stage B): runs, the mean player damage per run by enemy kind (`damageByKind`, over the runs that
+  carry it; a kind a run lacks counts 0) and the mean boss fight in seconds (`bossFightTicks`, over the runs that
+  have it); run records from before these fields still count as runs;
 - counts of skipped malformed lines, decisions without an outcome and outcomes without a decision.
 
 Lifetime is reported per version only: lifetime records carry no order and no visibility, so the table has n, mean
@@ -46,6 +49,8 @@ Z95 = 1.96
 #: OrderId in the order the sim's draw walks (ORDER_IDS in src/sim/ai/tactics.ts); others sort after, by name.
 ORDER_IDS = ('hold', 'push', 'flank', 'ambush', 'fallBack', 'raiseAlarm')
 VISIBILITIES = ('inSight', 'outOfSight', 'never', 'unknown')
+#: Keys of `damageByKind` in this order: EnemyKind (src/level/types.ts), 'boss' (Enemy.kind), 'none'; others after.
+KINDS = ('guard', 'soldier', 'dog', 'boss', 'none')
 KNOWN_TYPES = ('decision', 'outcome', 'lifetime', 'run')
 
 
@@ -92,7 +97,14 @@ def _well_formed(r: Any) -> bool:
         return (isinstance(lt, dict) and _is_int(lt.get('firstContactTick')) and _is_int(lt.get('endTick'))
                 and type(lt.get('died')) is bool and (lt.get('prompt') is None or isinstance(lt.get('prompt'), str)))
     o = r.get('run')
-    return isinstance(o, dict) and isinstance(o.get('result'), str)
+    if not isinstance(o, dict) or not isinstance(o.get('result'), str):
+        return False
+    # AI stage B fields: optional (older logs lack them), but well-formed when present.
+    if 'damageByKind' in o:
+        d = o['damageByKind']
+        if not isinstance(d, dict) or not all(_is_num(v) for v in d.values()):
+            return False
+    return 'bossFightTicks' not in o or (_is_int(o['bossFightTicks']) and o['bossFightTicks'] >= 0)
 
 
 def _reject_constant(name: str) -> Any:
@@ -281,6 +293,35 @@ def warnings(ab_: dict[str, dict[str, Any]]) -> list[str]:
     return [f'{v} has n={s["n"]} < {MIN_N}' for v, s in ab_.items() if s['n'] < MIN_N]
 
 
+def _kind_key(k: str) -> tuple[int, str]:
+    return (KINDS.index(k), '') if k in KINDS else (len(KINDS), k)
+
+
+def runs_by_level(records: Iterable[dict]) -> dict[str, dict[str, Any]]:
+    """Per level name, in name order: runs, the runs with `damageByKind` and the mean damage per kind over them (kinds
+    in KINDS order; a kind a run lacks counts 0), the runs with `bossFightTicks` and their mean in seconds (None
+    without any)."""
+    groups: dict[str, list[dict]] = {}
+    for r in records:
+        if r['type'] == 'run':
+            level = r['run'].get('level')
+            groups.setdefault(level if isinstance(level, str) else '?', []).append(r['run'])
+    out: dict[str, dict[str, Any]] = {}
+    for level in sorted(groups):
+        runs = groups[level]
+        by_kind = [x['damageByKind'] for x in runs if 'damageByKind' in x]
+        kinds = sorted({k for d in by_kind for k in d}, key=_kind_key)
+        fights = [x['bossFightTicks'] / TICKS_PER_SEC for x in runs if 'bossFightTicks' in x]
+        out[level] = {
+            'runs': len(runs),
+            'damageByKindRuns': len(by_kind),
+            'damageByKind': {k: sum(d.get(k, 0) for d in by_kind) / len(by_kind) for k in kinds},
+            'bossFightRuns': len(fights),
+            'meanBossFightSec': _mean(fights),
+        }
+    return out
+
+
 def summary(records: Iterable[dict]) -> dict[str, Any]:
     """Counts: decisions and outcomes, the join's leftovers, runs by result, player deaths no version got (runs that
     died minus the outcomes that killed the player, never below 0), and enemies whose squad never decided."""
@@ -329,6 +370,7 @@ def report_json(records: Records) -> dict[str, Any]:
         'ab': a,
         'difference': difference(a),
         'warnings': warnings(a),
+        'runsByLevel': runs_by_level(records),
     }
 
 
@@ -361,6 +403,14 @@ def report_text(records: Records) -> str:
     if np_['enemies']:
         lines.append(f'enemies whose squad never decided: {np_["enemies"]}, mean lifetime'
                      f' {_f(np_["meanLifetimeSec"])} s, died {_pct(np_["enemyDeathShare"])}')
+    by_level = runs_by_level(records)
+    if by_level:
+        lines += ['', 'Runs by level (mean player damage per run by enemy kind; boss fight from his activation):']
+    for level, x in by_level.items():
+        dmg = ', '.join(f'{_p(k)} {v:.1f}' for k, v in x['damageByKind'].items()) or '-'
+        lines.append(f'{_p(level):<12}runs {x["runs"]:<5} damage {dmg} ({x["damageByKindRuns"]} runs)'
+                     f'   boss fight {_f(x["meanBossFightSec"])}{" s" if x["bossFightRuns"] else ""}'
+                     f' ({x["bossFightRuns"]} runs)')
     lines += [
         '',
         f'skipped malformed lines: {records.skipped}',
