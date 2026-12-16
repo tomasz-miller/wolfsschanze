@@ -131,10 +131,10 @@ export function attackReady(e: Enemy): boolean {
 }
 
 /**
- * Called by chase for a guard or a soldier that sees the player (R12b), and by the boss (R16b): with the cooldown ready
- * and the player within ENEMY_ATTACK_RANGE it stops and starts an attack. The cooldown is set when the attack starts,
- * so attacks start one cooldown apart: GUARD_COOLDOWN drawn with the rng for a guard, SOLDIER_BURST.every for a
- * soldier, BOSS_PISTOL.cooldown for the boss. Returns true when an attack started.
+ * Called by chase for a guard or a soldier that sees the player (R12b): with the cooldown ready and the player within
+ * ENEMY_ATTACK_RANGE it stops and starts an attack. The cooldown is set when the attack starts, so attacks start one
+ * cooldown apart: GUARD_COOLDOWN drawn with the rng for a guard, SOLDIER_BURST.every for a soldier. Returns true when
+ * an attack started. The boss never comes here: he shoots on the move (shoot in bosses/ratzenhuber.ts).
  */
 export function tryStartAttack(world: World, e: Enemy): boolean {
   if (e.kind === 'dog' || !attackReady(e)) return false;
@@ -143,12 +143,7 @@ export function tryStartAttack(world: World, e: Enemy): boolean {
   setState(e, 'attack');
   e.angle = angleTo(e.pos, p);
   e.shots = 0;
-  e.cooldown =
-    e.kind === 'soldier'
-      ? SOLDIER_BURST.every
-      : e.kind === 'boss'
-        ? BOSS_PISTOL.cooldown
-        : world.rng.range(GUARD_COOLDOWN[0], GUARD_COOLDOWN[1]);
+  e.cooldown = e.kind === 'soldier' ? SOLDIER_BURST.every : world.rng.range(GUARD_COOLDOWN[0], GUARD_COOLDOWN[1]);
   return true;
 }
 
