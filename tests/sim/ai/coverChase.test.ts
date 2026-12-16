@@ -110,6 +110,53 @@ describe('cover in chase (AI stage B Task 2)', () => {
     expect(e.state).toBe('chase');
   });
 
+  it('on the peek with its cooldown ready and no sight of the player it drops cover and chases to lastSeen', () => {
+    const { w, e } = afterFirstShot();
+    until(w, () => at(e, COVER.tile), 90);
+    const seen = { ...e.lastSeen! };
+    expect(seen).toEqual(PLAYER);
+    // The player moves to (6.5,4.5), which the pillar hides from both the cover tile and the peek.
+    w.player.pos = { x: 6.5, y: 4.5 };
+    expect(lineOfSight(w, COVER.tile, w.player.pos)).toBe(false);
+    expect(lineOfSight(w, COVER.peek, w.player.pos)).toBe(false);
+    // It waits out its cooldown in cover, then walks to the peek without firing.
+    const out = until(w, () => at(e, COVER.peek), 300);
+    expect(shotsBy(out, e.id)).toEqual([]);
+    expect(e.cover).toEqual(COVER);
+    // On the peek it cannot see the player: cover goes and it chases on towards lastSeen in the same tick.
+    tick(w);
+    expect('cover' in e).toBe(false);
+    expect(e.state).toBe('chase');
+    expect(e.lastSeen).toEqual(seen);
+    const d0 = Math.hypot(COVER.peek.x - seen.x, COVER.peek.y - seen.y);
+    const d1 = Math.hypot(e.pos.x - seen.x, e.pos.y - seen.y);
+    expect(d1).toBeLessThan(d0);
+    // It keeps closing on lastSeen without taking cover again.
+    for (let i = 0; i < 10; i++) {
+      const before = Math.hypot(e.pos.x - seen.x, e.pos.y - seen.y);
+      tick(w);
+      expect('cover' in e).toBe(false);
+      expect(e.state).toBe('chase');
+      expect(Math.hypot(e.pos.x - seen.x, e.pos.y - seen.y)).toBeLessThan(before);
+    }
+  });
+
+  it('arriving on the peek facing away, it turns to lastSeen and fires', () => {
+    const { w, e } = afterFirstShot();
+    until(w, () => at(e, COVER.tile), 90);
+    // Put it on the peek with its cooldown ready and its back to the player: it cannot see him as it stands.
+    e.pos = { ...COVER.peek };
+    e.path = [];
+    e.angle = Math.PI;
+    e.cooldown = 0;
+    tick(w);
+    expect(e.state).toBe('attack');
+    expect(e.cover).toEqual(COVER);
+    expect(e.angle).toBeCloseTo(Math.atan2(PLAYER.y - COVER.peek.y, PLAYER.x - COVER.peek.x), 9);
+    const ev = until(w, (x) => shotsBy(x, e.id).length > 0, 60);
+    expect(shotsBy(ev, e.id).length).toBe(1);
+  });
+
   it('with no cover in range it closes in as before', () => {
     const w = mk(OPEN, [guard(4.5, 1.5)]);
     const e = w.enemies[0]!;
