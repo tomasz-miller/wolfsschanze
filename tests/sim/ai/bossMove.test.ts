@@ -279,7 +279,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     // He is on his way within the first second (he walks 1.4 tiles a second).
     expect(moved).toBeGreaterThan(0.5);
     expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
-    // He stands on the far-side tile he was walking to, reached the long way round the north pillar.
+    // He stands on the far-side tile he was walking to, reached the long way round the player.
     expect([Math.floor(b.pos.x), Math.floor(b.pos.y)]).toEqual([5, 6]);
     expect('goal' in b.boss!).toBe(false);
   });
@@ -309,7 +309,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     // He stands under the south pillar, its corner above him, the player touching him to the south-west. His way out
     // starts north-west: the straight line leads away from the player, but the pillar stops the step north and what
     // is left of it goes west, into the player. He kept that path and pushed for good; east along the pillar is free.
-    const w = fight({ x: 7.5, y: 7.7 }, { x: 7.9, y: 7.3 }, 4, OPEN);
+    const w = fight({ x: 7.5, y: 7.7 }, { x: 7.9, y: 7.3 });
     const b = boss(w);
     const p = w.player.pos;
     let pushing = 0;
@@ -321,8 +321,8 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     }
     // Held up at most until the stall drops the path: the new plan tries the first step and finds the player.
     expect(pushing).toBeLessThanOrEqual(ticks(BLOCKED_REPATH_TIME + REPATH_INTERVAL));
+    // Out of reach, he goes on with his hide and strike cycle (AI stage B Task 5), in sight of the player or not.
     expect(dist(b.pos, p)).toBeGreaterThanOrEqual(BOSS_RANGE[0]);
-    expect(lineOfSight(w, b.pos, p)).toBe(true);
   });
 
   /** Two halves joined by a one-tile gap at (4,2); the arena is both. */
