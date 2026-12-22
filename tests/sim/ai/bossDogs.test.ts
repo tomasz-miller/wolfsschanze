@@ -251,6 +251,25 @@ describe("Ratzenhuber's dogs lurk (AI stage B Task 5)", () => {
     expect(dist(dog!.pos, from)).toBeGreaterThan(0.1);
   });
 
+  it('once the boss is dead his dog gives way like any enemy: straight back, never aside', () => {
+    // Fix round 2 (spec criterion 12). The corner of the test above, but the boss dead and the other dog in his place.
+    const w = fight(BOSS_ARENA_LEVEL, { x: 12.5, y: 7.5 }, Math.PI);
+    tick(w);
+    const [dog, other] = dogsOf(w);
+    damageEnemy(w, boss(w).id, 1000);
+    takeEvents(w);
+    other!.pos = { x: 5.95, y: 1.95 };
+    dog!.pos = { x: 5.3, y: 1.3 };
+    const from = { ...dog!.pos };
+    makeWay(dog!, other!.id);
+    for (let t = 0; t < 6; t++) {
+      tick(w);
+      for (const d of dogsOf(w)) d.health = 15;
+      expect('aside' in dog!).toBe(false);
+    }
+    expect(dist(dog!.pos, from)).toBeLessThan(1e-6);
+  });
+
   it('are plain dogs again once the boss is dead: no lurking, the shortest path', () => {
     const w = fight(BOSS_ARENA_LEVEL, { x: 5.5, y: 4.5 });
     tick(w);

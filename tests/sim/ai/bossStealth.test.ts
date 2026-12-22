@@ -500,6 +500,30 @@ describe('Ratzenhuber hides and strikes (AI stage B Task 5)', () => {
     expect(longest).toBeLessThanOrEqual(ticks(BOSS_STRIKE_MAX) + 1);
   });
 
+  it('does not leave the strike tile while he aims: a still player beside a pillar is shot at on every strike', () => {
+    // Regression (fix round 2). LEVEL_1, the player 0.7 tiles from the pillar (34,8), facing north. He reached
+    // (33.5,10.5), saw the player and began to aim; the replan 5 ticks later counted the goal as reached and sent him
+    // to the next strike tile, out of sight before AIM_TIME was over: one shot in 30 s (the one at activation).
+    const w = fight(LEVEL_1, { x: 35.7, y: 8.3 }, -Math.PI / 2);
+    const b = boss(w);
+    const shotTicks: number[] = [];
+    let aims = 0;
+    let wasAiming = false;
+    for (let t = 0; t < ticks(30); t++) {
+      for (const e of tick(w)) if (e.t === 'shot' && e.by === b.id) shotTicks.push(w.tick);
+      const aiming = b.boss!.aimTick !== undefined;
+      if (aiming && !wasAiming) aims++;
+      wasAiming = aiming;
+    }
+    expect(shotTicks.length).toBeGreaterThanOrEqual(4);
+    // Every aim but at most one in four ends in a shot (the player may be lost for another reason).
+    expect(shotTicks.length).toBeGreaterThanOrEqual(aims * 0.75);
+    let gap = shotTicks[0]!;
+    for (let i = 1; i < shotTicks.length; i++) gap = Math.max(gap, shotTicks[i]! - shotTicks[i - 1]!);
+    gap = Math.max(gap, ticks(30) - shotTicks[shotTicks.length - 1]!);
+    expect(gap * DT).toBeLessThan(10);
+  });
+
   it('keeps no hiding or strike field while inactive or once dead, and the same seed gives the same hash', () => {
     const idle = createWorld(parseLevel(BOSS_ARENA_LEVEL), 4, DEFAULT_LOADOUT);
     for (let t = 0; t < 30; t++) step(idle, IDLE);

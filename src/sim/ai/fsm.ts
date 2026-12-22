@@ -187,7 +187,7 @@ export function enemySpeed(e: Enemy): number {
 }
 
 /**
- * One tick of a boss's dog that gives way to `b` (unit direction (ux, uy) away from it). It backs straight off; where
+ * One tick of a living boss's dog (packOwner) that gives way to `b` (unit direction (ux, uy) away from it). It backs straight off; where
  * a wall, a corner or another body stops that dead it steps across that direction instead and keeps to that side
  * (`e.aside`) while it gives way, so it goes round `b` along the wall and does not step out and back in turns. The side
  * is the one away from where `b` is walking (its next path node; the left of the way back with none) if a step there
@@ -241,14 +241,15 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
       const d = Math.hypot(dx, dy);
       if (d > 0) {
         e.angle = Math.atan2(dy, dx);
-        // A boss's dog steps aside where it cannot back off (packGiveWay). No other enemy has an `owner`.
-        const held =
-          e.owner === undefined
-            ? moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step)
-            : packGiveWay(world, e, b, dx / d, dy / d, step);
-        // A boss's dog that backs off into another dog of the same boss sends that one back too (makeWay), so two
+        // A dog of a living boss steps aside where it cannot back off (packGiveWay); any other enemy, a dead boss's
+        // dog too, backs straight off.
+        const pack = packOwner(world, e) !== undefined;
+        const held = pack
+          ? packGiveWay(world, e, b, dx / d, dy / d, step)
+          : moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step);
+        // A dog that backs off into another dog of the same living boss sends that one back too (makeWay), so two
         // dogs in a row never keep their master pinned.
-        const other = e.owner !== undefined && typeof held === 'number' ? byId(world, held) : undefined;
+        const other = pack && typeof held === 'number' ? byId(world, held) : undefined;
         if (other && other.owner === e.owner && other.giveWay === 0) makeWay(other, e.id);
       }
     }

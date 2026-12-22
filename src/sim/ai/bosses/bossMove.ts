@@ -264,7 +264,8 @@ export function bossPhase(world: World, b: Enemy, s: BossState): void {
  *    the spot does not send him elsewhere; one that no longer qualifies, or that he has reached, is replaced by a new
  *    pick, so he keeps moving until the strike ends (bossPhase). He has reached it on its centre, or anywhere on its
  *    tile once he has line of sight to the player: crossing its edge behind a pillar is not enough, or he would turn
- *    away before he could shoot. With no tile to strike from the strike ends and rule 2 applies.
+ *    away before he could shoot. Nor has he reached it while he aims (`aimTick`): the new goal would take him out of
+ *    sight before the shot; ratzenhuber.ts asks again as soon as that aim is over. With no tile to strike from the strike ends and rule 2 applies.
  * 2. Hiding: once he has stood hidden for BOSS_HIDE_TIME and there is a tile to strike from, the strike begins
  *    (`s.strike`, rule 1). Otherwise he runs to `s.hideGoal` (hideGoal) and stands there, facing the player; the tile
  *    is kept while he may hide on it (hideTile) and has a route to it that keeps BOSS_RANGE[0], and picked again
@@ -311,8 +312,10 @@ export function bossPlan(world: World, b: Enemy, s: BossState): { goal: Vec2; st
     return near;
   };
   if (s.strike) {
+    // Not while he aims: a new goal would take him out of sight before the shot (he ran hide and strike without one).
     const reached =
       s.goal !== undefined &&
+      s.aimTick === undefined &&
       (dist(b.pos, s.goal) <= ON_TILE_EPS || (sameTile(b.pos, s.goal) && lineOfSight(world, b.pos, p)));
     if (!s.goal || reached || !fightTile(world, b, s.goal) || !routed(s.goal)) {
       const next = pick((f) => strikeGoal(world, b, s.arena, f));

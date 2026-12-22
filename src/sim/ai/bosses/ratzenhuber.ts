@@ -253,7 +253,8 @@ function enter(b: Enemy, state: 'attack' | 'chase'): void {
  * ready and the player seen (canSee) within ENEMY_ATTACK_RANGE he starts to aim: state `attack` (the renderer's aim
  * frame), `aimTick`, and the cooldown BOSS_PISTOL.cooldown, so aims start one cooldown apart. AIM_TIME later he fires
  * (enemyAttack) if he still has line of sight within range, and either way goes back to `chase`. His path, `repath`
- * and stall bookkeeping are untouched throughout (enter).
+ * and stall bookkeeping are untouched throughout (enter), but for one case: an aim that ends on a strike with no path
+ * left (he stood on his strike tile, which bossPlan keeps while he aims) brings the next plan forward to the next tick.
  */
 function shoot(world: World, b: Enemy, s: BossState): void {
   const p = world.player.pos;
@@ -269,6 +270,9 @@ function shoot(world: World, b: Enemy, s: BossState): void {
   if (inRange && lineOfSight(world, b.pos, p)) enemyAttack(world, b);
   delete s.aimTick;
   enter(b, 'chase');
+  // A strike tile he stood on to aim (bossPlan keeps it while he aims): the next plan comes at once, so he does not
+  // stand there until the next REPATH_INTERVAL.
+  if (s.strike && b.path.length === 0) b.repath = 0;
 }
 
 /**
