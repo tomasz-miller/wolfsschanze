@@ -24,6 +24,7 @@ import {
   SEARCH_TURN_SPEED,
 } from '../tuning';
 import type { ActiveOrder, Enemy, World } from '../types';
+import { lurkSpot, makeWay, packOwner, packRoute } from './bosses/bossDogs';
 import { updateRatzenhuber } from './bosses/ratzenhuber';
 import { attackReady, dogBite, tryStartAttack, updateAttack, updatePain } from './combat';
 import { coverSpot } from './cover';
@@ -204,7 +205,11 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
       const d = Math.hypot(dx, dy);
       if (d > 0) {
         e.angle = Math.atan2(dy, dx);
-        moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step);
+        const held = moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step);
+        // A boss's dog that backs off into another dog of the same boss sends that one back too (makeWay), so two
+        // dogs in a row never keep their master pinned. No other enemy has an `owner`.
+        const other = e.owner !== undefined && typeof held === 'number' ? byId(world, held) : undefined;
+        if (other && other.owner === e.owner && other.giveWay === 0) makeWay(other, e.id);
       }
     }
     if (e.giveWay === 0) e.blockedBy = undefined;
@@ -268,7 +273,11 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
     e.stall = 0;
   }
 
-  if (typeof blocker === 'number') {
+  if (typeof blocker === 'number' && blocker === e.owner) {
+    // A boss's dog never holds its master up (AI stage B Task 5): it backs away from him at once and plans again
+    // after that, round where he then stands. Only a boss's dog has an `owner`, and a dead body never blocks.
+    makeWay(e, blocker);
+  } else if (typeof blocker === 'number') {
     e.blocked += DT;
     e.blockedBy = blocker;
     if (e.blocked > BLOCKED_REPATH_TIME) return unblock(world, e, goal);
@@ -391,9 +400,43 @@ function canBite(world: World, e: Enemy): boolean {
   return attackReady(e) && dist(e.pos, p) <= DOG_MELEE_RANGE && lineOfSight(world, e.pos, p);
 }
 
+/**
+ * One tick of a boss's dog that lurks (AI stage B Task 5, lurkSpot in bosses/bossDogs.ts): it walks to `spot` along
+ * packRoute, planning at most every REPATH_INTERVAL, and waits there facing the player; sent out of its boss's way
+ * (makeWay) it backs off first and then walks back. It knows where the player is.
+ */
+function lurk(world: World, e: Enemy, spot: Vec2): void {
+  const p = world.player.pos;
+  e.lastSeen = { x: p.x, y: p.y };
+  if (dist(e.pos, spot) <= ARRIVE_EPS && e.giveWay === 0) {
+    e.angle = angleTo(e.pos, p);
+    e.path = [];
+    e.blocked = 0;
+    e.blockedBy = undefined;
+    e.stall = 0;
+    return;
+  }
+  const last = e.path[e.path.length - 1];
+  if ((last === undefined || !sameTile(last, spot)) && e.repath <= 0 && e.giveWay === 0) {
+    e.repath = REPATH_INTERVAL;
+    e.path = sameTile(e.pos, spot) ? [spot] : (packRoute(world, e, spot) ?? findPath(world, e.pos, spot) ?? []);
+  }
+  advance(world, e, spot);
+}
+
 function chase(world: World, e: Enemy): void {
   const p = world.player.pos;
-  const sees = canSee(world, e);
+  // A dog of a living boss (AI stage B Task 5) lurks first; charging, it always knows where the player is and takes
+  // the routes of packRoute. Every other enemy, a dog whose boss is dead included, is untouched by this.
+  const pack = e.owner !== undefined && packOwner(world, e) !== undefined;
+  if (e.owner !== undefined) {
+    const spot = lurkSpot(world, e);
+    if (spot) {
+      lurk(world, e, spot);
+      return;
+    }
+  }
+  const sees = pack || canSee(world, e);
   if (sees) {
     e.lastSeen = { x: p.x, y: p.y };
     // A guard or soldier with its cooldown ready and the player in range stops to shoot (R12b).
@@ -443,7 +486,7 @@ function chase(world: World, e: Enemy): void {
   const stale = last === undefined || !sameTile(last, goal);
   if (stale && e.repath <= 0 && e.giveWay === 0) {
     e.repath = REPATH_INTERVAL;
-    const path = findPath(world, e.pos, goal);
+    const path = (pack ? packRoute(world, e, goal) : undefined) ?? findPath(world, e.pos, goal);
     if (path === null) {
       e.path = [];
       if (!sees) setState(e, 'search');
