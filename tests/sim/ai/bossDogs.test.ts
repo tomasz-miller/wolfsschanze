@@ -4,6 +4,7 @@ import type { Vec2 } from '../../../src/core/math';
 import { BOSS_ARENA_LEVEL, LEVEL_1 } from '../../../src/level/levels';
 import { parseLevel } from '../../../src/level/parse';
 import type { LevelSource } from '../../../src/level/types';
+import { makeWay } from '../../../src/sim/ai/bosses/bossDogs';
 import { hidden } from '../../../src/sim/ai/bosses/stealth';
 import { damageEnemy } from '../../../src/sim/ai/combat';
 import { findPath } from '../../../src/sim/ai/pathfind';
@@ -193,6 +194,61 @@ describe("Ratzenhuber's dogs lurk (AI stage B Task 5)", () => {
       }
       expect(longest * DT).toBeLessThanOrEqual(1.5);
     }
+  });
+
+  it('a dog penned in between a wall and its master is freed: he steps back from it after one stall', () => {
+    // Regression (fix round 1). LEVEL_1, north wall of the arena: the dog flush against the wall, the boss touching it
+    // from the south-west and walking east past it. The dog could not back off, he kept sending it back, and neither
+    // moved again (300 ticks and more).
+    const w = fight(LEVEL_1, { x: 35.27, y: 6.49 });
+    const b = boss(w);
+    tick(w);
+    const [dog, other] = dogsOf(w);
+    b.pos = { x: 32.44, y: 2.84 };
+    dog!.pos = { x: 32.7, y: 2.3 };
+    other!.pos = { x: 28.5, y: 9.5 };
+    b.path = [{ x: 33.5, y: 2.5 }];
+    b.repath = 0.5;
+    const at = { ...b.pos };
+    const dogAt = { ...dog!.pos };
+    let still = 0;
+    let longest = 0;
+    let stepped = false;
+    let far = 0;
+    for (let t = 0; t < ticks(5); t++) {
+      const from = { ...b.pos };
+      tick(w);
+      for (const d of dogsOf(w)) d.health = 15;
+      if (b.giveWay > 0) stepped = true;
+      far = Math.max(far, dist(b.pos, at));
+      still = dist(from, b.pos) < 1e-6 ? still + 1 : 0;
+      longest = Math.max(longest, still);
+      const a = b.boss!.arena;
+      expect(b.pos.x >= a.x0 && b.pos.x < a.x1 + 1 && b.pos.y >= a.y0 && b.pos.y < a.y1 + 1).toBe(true);
+    }
+    expect(stepped).toBe(true);
+    expect(b.giveWay).toBe(0);
+    expect(longest * DT).toBeLessThanOrEqual(1.5);
+    expect(far).toBeGreaterThan(0.5);
+    expect(dist(dog!.pos, dogAt)).toBeGreaterThan(0.5);
+    for (const d of dogsOf(w)) if (d.giveWay === 0) expect('aside' in d).toBe(false);
+  });
+
+  it('a dog that cannot back straight away from him steps aside along the wall', () => {
+    // The dog in the north-west corner of the dev arena, he south-east of it: straight back is into the corner.
+    const w = fight(BOSS_ARENA_LEVEL, { x: 12.5, y: 7.5 }, Math.PI);
+    const b = boss(w);
+    tick(w);
+    const [dog, other] = dogsOf(w);
+    other!.pos = { x: 12.5, y: 1.5 };
+    b.pos = { x: 5.9, y: 1.9 };
+    b.path = [];
+    b.repath = 1;
+    dog!.pos = { x: 5.3, y: 1.3 };
+    const from = { ...dog!.pos };
+    makeWay(dog!, b.id);
+    for (let t = 0; t < 6; t++) tick(w);
+    expect(dist(dog!.pos, from)).toBeGreaterThan(0.1);
   });
 
   it('are plain dogs again once the boss is dead: no lurking, the shortest path', () => {

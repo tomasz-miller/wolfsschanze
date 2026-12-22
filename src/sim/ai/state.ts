@@ -27,6 +27,7 @@ export function setState(e: Enemy, s: AiState): void {
   e.blocked = 0;
   e.blockedBy = undefined;
   e.giveWay = 0;
+  delete e.aside;
   e.stall = 0;
   if (s !== 'runToAlarm' && s !== 'pain') e.runTo = undefined;
   if (s !== 'search') {

@@ -141,6 +141,11 @@ export const BOSS_HIDE_TIME = 0.6;
  * many seconds since it began (AI stage B Task 5). A starting value.
  */
 export const BOSS_STRIKE_TIME = 2;
+/**
+ * A strike of Ratzenhuber's lasts at most this many seconds in all, seen or not, so one that never brings him into the
+ * player's sight still ends and he plans afresh from his hiding tile (AI stage B Task 5). A starting value.
+ */
+export const BOSS_STRIKE_MAX = 6;
 /** A strike also ends once he has taken this much damage since it began (AI stage B Task 5). A starting value. */
 export const BOSS_HURT = 40;
 /**

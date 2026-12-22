@@ -11,6 +11,7 @@ import {
   ENEMY_ATTACK_RANGE,
   ENEMY_RADIUS,
   ENEMY_SPEED,
+  GIVE_WAY_TIME,
   MAX_PATH_NODES,
   PLAYER_RADIUS,
   REPATH_INTERVAL,
@@ -46,7 +47,8 @@ function speed(s: BossState): number {
 /**
  * Walks one tick along `b.path` at `tilesPerSec`, without turning: his facing is the caller's. With no progress for
  * BLOCKED_REPATH_TIME (another actor in the way) the path is dropped and planned again, around the enemy that held him
- * up (`blockedBy`).
+ * up (`blockedBy`). If that is still one of his own dogs, it cannot make way (a wall behind it and his own body pen it
+ * in), so he steps back from it himself first (`giveWay`, stepBack).
  */
 function walk(world: World, b: Enemy, tilesPerSec: number): void {
   const node = b.path[0];
@@ -84,6 +86,32 @@ function walk(world: World, b: Enemy, tilesPerSec: number): void {
     b.path = [];
     b.repath = 0;
     b.stall = 0;
+    if (dog && dog.owner === b.id) b.giveWay = GIVE_WAY_TIME;
+  }
+}
+
+/**
+ * One tick of stepping back from the dog that could not make way for him (walk): straight away from it at a walk, for
+ * GIVE_WAY_TIME, which frees the dog; then he plans again. A step that would take him off the arena floor is not made.
+ */
+function stepBack(world: World, b: Enemy, s: BossState): void {
+  b.giveWay = Math.max(0, b.giveWay - DT);
+  if (b.giveWay === 0) b.repath = 0;
+  const dog = world.enemies.find((e) => e.id === b.blockedBy && e.state !== 'dead');
+  if (!dog) return;
+  const { x, y } = b.pos;
+  const d = Math.hypot(x - dog.pos.x, y - dog.pos.y);
+  if (d === 0) return;
+  const len = ENEMY_SPEED.boss * DT;
+  moveEnemyBy(world, b, ((x - dog.pos.x) / d) * len, ((y - dog.pos.y) / d) * len);
+  if (!arenaFloor(world, s.arena, Math.floor(b.pos.x), Math.floor(b.pos.y))) {
+    b.pos.x = x;
+    b.pos.y = y;
+  }
+  const moved = Math.hypot(b.pos.x - x, b.pos.y - y);
+  if (moved > 0) {
+    b.moved = true;
+    b.walk += moved;
   }
 }
 
@@ -181,9 +209,14 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2, stealth: boole
 /**
  * Movement of the active boss (AI stage B): at most every REPATH_INTERVAL he asks bossPlan where to go and how, and
  * plans a path there (pathTo); a goal at his own position stops him, one in his own tile is walked to directly. Then
- * one tick of walking, or of running (speed).
+ * one tick of walking, or of running (speed). While he steps back from a dog that could not make way (stepBack) he does
+ * neither.
  */
 function move(world: World, b: Enemy, s: BossState): void {
+  if (b.giveWay > 0) {
+    stepBack(world, b, s);
+    return;
+  }
   if (b.repath <= 0) {
     b.repath = REPATH_INTERVAL;
     const { goal, stealth } = bossPlan(world, b, s);
@@ -201,17 +234,18 @@ function move(world: World, b: Enemy, s: BossState): void {
 }
 
 /**
- * setState for his aim and its end, keeping the stall bookkeeping of his walk (`stall`, `blockedBy`), which setState
- * clears. move replans every REPATH_INTERVAL in any case; what this keeps is `blockedBy`, so that replan still routes
- * round the enemy that held him up (pathTo), and `stall`, so a held-up walk is still dropped after BLOCKED_REPATH_TIME
- * (walk): he aims every BOSS_PISTOL.cooldown, less than BLOCKED_REPATH_TIME, so a cleared stall would never get there
- * while he shoots.
+ * setState for his aim and its end, keeping the stall bookkeeping of his walk (`stall`, `blockedBy`, and `giveWay` of a
+ * step back), which setState clears. move replans every REPATH_INTERVAL in any case; what this keeps is `blockedBy`, so
+ * that replan still routes round the enemy that held him up (pathTo), and `stall`, so a held-up walk is still dropped
+ * after BLOCKED_REPATH_TIME (walk): he aims every BOSS_PISTOL.cooldown, less than BLOCKED_REPATH_TIME, so a cleared
+ * stall would never get there while he shoots.
  */
 function enter(b: Enemy, state: 'attack' | 'chase'): void {
-  const { stall, blockedBy } = b;
+  const { stall, blockedBy, giveWay } = b;
   setState(b, state);
   b.stall = stall;
   b.blockedBy = blockedBy;
+  b.giveWay = giveWay;
 }
 
 /**

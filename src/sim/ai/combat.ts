@@ -84,6 +84,7 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
       delete e.boss.hideGoal;
       delete e.boss.hidSince;
       delete e.boss.strike;
+      delete e.boss.close;
       delete e.boss.run;
     }
     return;

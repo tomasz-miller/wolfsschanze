@@ -15,6 +15,7 @@ import {
   BOSS_HURT,
   BOSS_RANGE,
   BOSS_RUN_SPEED,
+  BOSS_STRIKE_MAX,
   BOSS_STRIKE_TIME,
   DOG_LURK_MAX,
   ENEMY_RADIUS,
@@ -374,6 +375,129 @@ describe('Ratzenhuber hides and strikes (AI stage B Task 5)', () => {
     expect(strikes).toBeGreaterThanOrEqual(2);
     // A diagonal step between two tile centres 3 away may clip the circle; he never comes well inside it.
     expect(near).toBe(0);
+  });
+
+  /** Strikes begun and ticks with the player's line of sight on him over `secs`, the player standing still. */
+  function watch(w: World, secs: number): { strikes: number; seen: number; shots: number; near: number } {
+    const b = boss(w);
+    const p = w.player.pos;
+    const out = { strikes: 0, seen: 0, shots: 0, near: 0 };
+    let striking = b.boss!.strike !== undefined;
+    for (let t = 0; t < ticks(secs); t++) {
+      for (const e of tick(w)) if (e.t === 'shot' && e.by === b.id) out.shots++;
+      if (b.boss!.strike && !striking) out.strikes++;
+      striking = b.boss!.strike !== undefined;
+      if (lineOfSight(w, p, b.pos)) out.seen++;
+      if (dist(b.pos, p) < BOSS_RANGE[0]) out.near++;
+    }
+    return out;
+  }
+
+  it('drops a hiding tile the player has cut him off from, and does not run in and out in full view', () => {
+    // Regression (fix round 1). He kept `hideGoal` while he might hide on it, also once every way there that keeps
+    // BOSS_RANGE[0] was cut: he ran inside 3 tiles, backed off and ran in again, in the player's sight for good and
+    // never striking. Dev arena, boss (8.5, 1.5) with the kept goal (9.5, 1.5), player (7.64, 4.32).
+    const w = fight(BOSS_ARENA_LEVEL, { x: 7.64, y: 4.32 }, 0);
+    const b = boss(w);
+    b.pos = { x: 8.5, y: 1.5 };
+    b.boss!.hideGoal = { x: 9.5, y: 1.5 };
+    const o = watch(w, 12);
+    expect(o.strikes).toBeGreaterThanOrEqual(2);
+    expect(o.seen).toBeLessThan(ticks(12) * 0.8);
+  });
+
+  it('a player who walks across the arena and then stands does not leave him in sight without a strike', () => {
+    // Regression (fix round 1): the same loop, reached by a player who moved while he ran to his hiding tile. The
+    // player walks at 3 tiles a second from (7.64, 3.33) to (9.67, 4.31), looking that way, and stands there.
+    const from = { x: 7.641049290075898, y: 3.3324568837415427 };
+    const to = { x: 9.67247048765421, y: 4.314127887832001 };
+    const w = fight(BOSS_ARENA_LEVEL, from, Math.atan2(to.y - from.y, to.x - from.x));
+    const p = w.player.pos;
+    for (let t = 0; t < ticks(5); t++) {
+      const d = dist(p, to);
+      if (d > 0) {
+        const len = Math.min(d, 3 * DT);
+        p.x += ((to.x - p.x) / d) * len;
+        p.y += ((to.y - p.y) / d) * len;
+      }
+      tick(w);
+    }
+    const o = watch(w, 15);
+    expect(o.strikes).toBeGreaterThanOrEqual(2);
+    expect(o.seen).toBeLessThan(ticks(15) * 0.8);
+    expect(o.shots).toBeGreaterThanOrEqual(5);
+  });
+
+  it('with no way round that keeps BOSS_RANGE[0] he makes a close run and does not turn back on it', () => {
+    // The same world once the loop is gone: from the north-east no route to a tile hidden from (9.67, 4.31) keeps 3
+    // tiles from the player, so the run is a close one (`close`), which rule 3 does not interrupt.
+    const w = fight(BOSS_ARENA_LEVEL, { x: 9.67, y: 4.31 }, 0);
+    const b = boss(w);
+    b.pos = { x: 10.5, y: 1.5 };
+    let close = 0;
+    let turned = 0;
+    for (let t = 0; t < ticks(10); t++) {
+      tick(w);
+      if (!b.boss!.close) continue;
+      close++;
+      // On a close run he never walks (backing off is a walk: `run` unset).
+      if (!b.boss!.run) turned++;
+    }
+    expect(close).toBeGreaterThan(0);
+    expect(turned).toBe(0);
+    // The run over, the field is gone again once he is dead.
+    damageEnemy(w, b.id, 9999);
+    expect('close' in b.boss!).toBe(false);
+  });
+
+  it('has not reached his strike tile by crossing its edge behind a pillar: he runs on to where he sees the player', () => {
+    // Regression (fix round 1). The goal counted as reached on its tile, so just inside the edge of (10,2), still in
+    // the shadow of the north pillar, he was sent to another tile before he could shoot.
+    const w = fight(BOSS_ARENA_LEVEL, { x: 5.5, y: 4.5 }, 0);
+    const b = boss(w);
+    const p = w.player.pos;
+    const goal = { x: 10.5, y: 2.5 };
+    b.pos = { x: 10.05, y: 2.5 };
+    delete b.boss!.hideGoal;
+    b.boss!.strike = { health: b.health, seen: 0, since: w.tick };
+    b.boss!.goal = { ...goal };
+    expect(lineOfSight(w, b.pos, p)).toBe(false);
+    expect(lineOfSight(w, goal, p)).toBe(true);
+    expect(bossPlan(w, b, b.boss!)).toEqual({ goal, stealth: true });
+    expect(b.boss!.goal).toEqual(goal);
+    // In sight of the player on that tile he has reached it, centre or not, and is sent on.
+    b.pos = { x: 10.5, y: 2.4 };
+    expect(lineOfSight(w, b.pos, p)).toBe(true);
+    bossPlan(w, b, b.boss!);
+    expect(b.boss!.goal).not.toEqual(goal);
+  });
+
+  it('a strike ends after BOSS_STRIKE_MAX in all, also when the player never saw him', () => {
+    expect(BOSS_STRIKE_MAX).toBe(6);
+    const w = fight(BOSS_ARENA_LEVEL, { x: 5.5, y: 4.5 }, 0);
+    const b = boss(w);
+    b.pos = { x: 10.05, y: 2.5 };
+    delete b.boss!.hideGoal;
+    b.boss!.strike = { health: b.health, seen: 0, since: w.tick - ticks(BOSS_STRIKE_MAX) };
+    b.boss!.goal = { x: 10.5, y: 2.5 };
+    b.repath = 1;
+    tick(w);
+    expect(b.boss!.strike).toBeUndefined();
+    expect('goal' in b.boss!).toBe(false);
+    // In play: a player pressed against the south pillar sees him only at the two ends of the south row, and a
+    // strike that runs from one to the other out of his sight is over within BOSS_STRIKE_MAX.
+    const v = fight(BOSS_ARENA_LEVEL, { x: 8.71, y: 7.01 }, Math.PI / 2);
+    const c = boss(v);
+    let longest = 0;
+    let since = -1;
+    for (let t = 0; t < ticks(30); t++) {
+      tick(v);
+      if (c.boss!.strike) {
+        if (since < 0) since = t;
+        longest = Math.max(longest, t - since + 1);
+      } else since = -1;
+    }
+    expect(longest).toBeLessThanOrEqual(ticks(BOSS_STRIKE_MAX) + 1);
   });
 
   it('keeps no hiding or strike field while inactive or once dead, and the same seed gives the same hash', () => {

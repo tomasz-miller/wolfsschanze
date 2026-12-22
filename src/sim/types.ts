@@ -206,6 +206,11 @@ export interface Enemy {
    * charges, is hit or its owner dies; no other enemy ever has it.
    */
   lurk?: { since: number; tile: Vec2 };
+  /**
+   * A boss's dog that gives way and cannot back straight off: the side it steps to instead, 1 the left of its way
+   * back, -1 the right (packGiveWay in sim/ai/fsm.ts); unset (never `undefined`-valued) otherwise.
+   */
+  aside?: 1 | -1;
 }
 
 /** A cover spot (AI stage B): a tile hidden from the player's last known position and a neighbour that sees it. */
@@ -250,10 +255,15 @@ export interface BossState {
   /** World tick since which he has stood hidden on `hideGoal`; unset (never `undefined`-valued) otherwise. */
   hidSince?: number;
   /**
-   * Set (never `undefined`-valued) while he strikes: his health when the strike began and the ticks the player has had
-   * line of sight to him since. Without it an active boss is in the `hide` phase.
+   * Set (never `undefined`-valued) while he strikes: his health when the strike began, the ticks the player has had
+   * line of sight to him since, and the world tick it began at. Without it an active boss is in the `hide` phase.
    */
-  strike?: { health: number; seen: number };
+  strike?: { health: number; seen: number; since: number };
+  /**
+   * Set (never `undefined`-valued) while he runs to a hiding or strike tile that no route keeping BOSS_RANGE[0] leads
+   * to (bossPlan rule 5): on that run he does not back off from a player nearer than that.
+   */
+  close?: true;
 }
 
 export interface LightState {

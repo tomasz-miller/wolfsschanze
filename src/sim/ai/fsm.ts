@@ -187,6 +187,42 @@ export function enemySpeed(e: Enemy): number {
 }
 
 /**
+ * One tick of a boss's dog that gives way to `b` (unit direction (ux, uy) away from it). It backs straight off; where
+ * a wall, a corner or another body stops that dead it steps across that direction instead and keeps to that side
+ * (`e.aside`) while it gives way, so it goes round `b` along the wall and does not step out and back in turns. The side
+ * is the one away from where `b` is walking (its next path node; the left of the way back with none) if a step there
+ * gets it anywhere, else the other; with neither it stays where it is. Returns the actor that shortened its way back.
+ */
+function packGiveWay(
+  world: World,
+  e: Enemy,
+  b: Enemy,
+  ux: number,
+  uy: number,
+  step: number,
+): ReturnType<typeof moveEnemyBy> {
+  const { x, y } = e.pos;
+  const sidestep = (side: 1 | -1): boolean => {
+    moveEnemyBy(world, e, -uy * side * step, ux * side * step);
+    if (Math.hypot(e.pos.x - x, e.pos.y - y) >= STALL_EPS) return true;
+    e.pos.x = x;
+    e.pos.y = y;
+    return false;
+  };
+  if (e.aside !== undefined) {
+    if (sidestep(e.aside)) return undefined;
+    delete e.aside;
+  }
+  const held = moveEnemyBy(world, e, ux * step, uy * step);
+  if (Math.hypot(e.pos.x - x, e.pos.y - y) >= STALL_EPS) return held;
+  const node = b.path[0];
+  const first = node && (x - node.x) * -uy + (y - node.y) * ux < 0 ? -1 : 1;
+  if (sidestep(first)) e.aside = first;
+  else if (sidestep(-first as 1 | -1)) e.aside = -first as 1 | -1;
+  return held;
+}
+
+/**
  * Walks one tick along `e.path` (or backs away while giving way), opening unlocked doors on the way and keeping track
  * of other enemies holding it up. `goal` is where the path leads, for the repath around a blocker. Returns true when
  * the enemy is stuck behind another enemy (see unblock), or when a decor footprint stops it short of a last node in a
@@ -205,14 +241,21 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
       const d = Math.hypot(dx, dy);
       if (d > 0) {
         e.angle = Math.atan2(dy, dx);
-        const held = moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step);
+        // A boss's dog steps aside where it cannot back off (packGiveWay). No other enemy has an `owner`.
+        const held =
+          e.owner === undefined
+            ? moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step)
+            : packGiveWay(world, e, b, dx / d, dy / d, step);
         // A boss's dog that backs off into another dog of the same boss sends that one back too (makeWay), so two
-        // dogs in a row never keep their master pinned. No other enemy has an `owner`.
+        // dogs in a row never keep their master pinned.
         const other = e.owner !== undefined && typeof held === 'number' ? byId(world, held) : undefined;
         if (other && other.owner === e.owner && other.giveWay === 0) makeWay(other, e.id);
       }
     }
-    if (e.giveWay === 0) e.blockedBy = undefined;
+    if (e.giveWay === 0) {
+      e.blockedBy = undefined;
+      delete e.aside;
+    }
     noteMove(e, from);
     return false;
   }
@@ -465,6 +508,7 @@ function chase(world: World, e: Enemy): void {
     e.blocked = 0;
     e.blockedBy = undefined;
     e.giveWay = 0;
+    delete e.aside;
     e.stall = 0;
     if (e.kind === 'dog') dogBite(world, e);
     return;
