@@ -1,15 +1,30 @@
 import { DT } from '../../../core/fixedStep';
 import type { Vec2 } from '../../../core/math';
 import { flood } from '../../flood';
-import { BOSS_FLANK_EVERY, BOSS_RANGE, CHASE_HOLD_DIST } from '../../tuning';
+import {
+  BOSS_BEHIND_SLACK,
+  BOSS_FLANK_EVERY,
+  BOSS_HIDE_TIME,
+  BOSS_HURT,
+  BOSS_RANGE,
+  BOSS_STRIKE_TIME,
+  CHASE_HOLD_DIST,
+} from '../../tuning';
 import type { BossState, Enemy, World } from '../../types';
 import { isWalkable } from '../pathfind';
 import { lineOfSight } from '../perception';
+import { fieldCost, hidden, stealthCost, stealthField } from './stealth';
+import type { Field } from './stealth';
 
 /** Ticks between two moves to the far side of the player. */
 const FLANK_TICKS = Math.round(BOSS_FLANK_EVERY / DT);
 /** Two angles round the player closer than this count as equal (the earlier tile in row-major order wins). */
 const ANGLE_EPS = 1e-9;
+/** Ticks he stands hidden before a strike, and ticks in the player's line of sight that end one. */
+const HIDE_TICKS = Math.round(BOSS_HIDE_TIME / DT);
+const STRIKE_TICKS = Math.round(BOSS_STRIKE_TIME / DT);
+/** He stands on a tile centre when he is this close to it (his walk snaps him onto it). */
+const ON_TILE_EPS = 1e-6;
 
 export type Arena = BossState['arena'];
 
@@ -96,8 +111,197 @@ export function bandTiles(world: World, b: Enemy, a: Arena): { tile: Vec2; steps
 }
 
 /**
- * Where the active boss walks (AI stage B); ratzenhuber.ts asks at most every REPATH_INTERVAL. A goal equal to his own
- * position means he holds his ground. He always knows where the player is; no rng value is drawn.
+ * The band tile fewest flood steps from him (row-major on a tie), where he backs off to from a player who is too near;
+ * undefined with no band tile.
+ */
+function nearestBand(world: World, b: Enemy, a: Arena): Vec2 | undefined {
+  let best: { tile: Vec2; steps: number } | undefined;
+  for (const c of bandTiles(world, b, a)) if (!best || c.steps < best.steps) best = c;
+  return best?.tile;
+}
+
+/**
+ * True if the boss may run over tile (x, y) (AI stage B Task 5): its centre is BOSS_RANGE[0] or more from the player,
+ * so a run of his own never takes him nearer than he lets the player come; or he stands nearer than that already, and
+ * every tile is as good.
+ */
+export function keepsOff(world: World, b: Enemy, x: number, y: number): boolean {
+  const p = world.player.pos;
+  return dist(b.pos, p) < BOSS_RANGE[0] || dist({ x: x + 0.5, y: y + 0.5 }, p) >= BOSS_RANGE[0];
+}
+
+/**
+ * His route costs over the arena from where he stands (stealthField): arena floor he can walk and may run over
+ * (keepsOff), the player's tile left out.
+ */
+function arenaField(world: World, b: Enemy, a: Arena): Field {
+  const px = Math.floor(world.player.pos.x);
+  const py = Math.floor(world.player.pos.y);
+  const open = (x: number, y: number): boolean =>
+    arenaFloor(world, a, x, y) && isWalkable(world, x, y) && !(x === px && y === py) && keepsOff(world, b, x, y);
+  return stealthField(world, b.pos, open, stealthCost(world, b));
+}
+
+/**
+ * True if he may hide on the tile with centre `tile` (AI stage B Task 5): his whole body is hidden from the player
+ * there (hidden), it is BOSS_RANGE[0] or more from the player and no other living enemy's centre is on it, a lurking
+ * dog of his own excepted. With `free` no dog of his may lurk on it or be on its way there either (`lurk`); without,
+ * such a dog gives the tile up to him (lurkSpot in bossDogs.ts).
+ */
+function hideTile(world: World, b: Enemy, tile: Vec2, free: boolean): boolean {
+  if (dist(tile, world.player.pos) < BOSS_RANGE[0] || !hidden(world, tile)) return false;
+  return !world.enemies.some((e) => {
+    if (e === b || e.state === 'dead') return false;
+    if (e.lurk !== undefined && e.owner === b.id) return free && (sameTile(e.pos, tile) || sameTile(e.lurk.tile, tile));
+    return sameTile(e.pos, tile);
+  });
+}
+
+/**
+ * Where he hides: the arena tile he may hide on (hideTile) with the cheapest route from where he stands (arenaField:
+ * tiles the player sees cost more, tiles in his view more still), the first in row-major order on a tie; his own tile
+ * if it is one. A tile one of his dogs lurks on is taken only when there is no other. Undefined when the arena has no
+ * such tile he can reach.
+ */
+function hideGoal(world: World, b: Enemy, a: Arena): Vec2 | undefined {
+  const field = arenaField(world, b, a);
+  for (const free of [true, false]) {
+    let best: Vec2 | undefined;
+    let cheapest = Infinity;
+    for (let y = a.y0; y <= a.y1; y++) {
+      for (let x = a.x0; x <= a.x1; x++) {
+        const tile = { x: x + 0.5, y: y + 0.5 };
+        const c = fieldCost(field, tile);
+        if (c >= cheapest || !hideTile(world, b, tile, free)) continue;
+        best = tile;
+        cheapest = c;
+      }
+    }
+    if (best) return best;
+  }
+  return undefined;
+}
+
+/**
+ * Where he strikes from (AI stage B Task 5): a tile of the band (bandTiles) other than his own, as far behind the
+ * player as he can get without crossing the player's view for it. The exact rule: of the band tiles he has a route to
+ * (arenaField), take the widest angle between the player's view direction and the direction from the player to the
+ * tile (0 straight ahead of him, 180 degrees right behind him); every tile within BOSS_BEHIND_SLACK of that angle is
+ * nearly as good, and of those he takes the one with the cheapest route (tiles the player sees cost more, tiles in his
+ * view more still), the first in row-major order on a tie. Undefined with no such tile.
+ */
+function strikeGoal(world: World, b: Enemy, a: Arena): Vec2 | undefined {
+  const p = world.player;
+  const field = arenaField(world, b, a);
+  const tiles: { tile: Vec2; angle: number; cost: number }[] = [];
+  let widest = -Infinity;
+  for (const c of bandTiles(world, b, a)) {
+    const cost = fieldCost(field, c.tile);
+    if (cost === Infinity || sameTile(c.tile, b.pos)) continue;
+    const bearing = Math.atan2(c.tile.y - p.pos.y, c.tile.x - p.pos.x) - p.angle;
+    const angle = Math.abs(Math.atan2(Math.sin(bearing), Math.cos(bearing)));
+    tiles.push({ tile: c.tile, angle, cost });
+    widest = Math.max(widest, angle);
+  }
+  let best: { tile: Vec2; cost: number } | undefined;
+  for (const c of tiles) {
+    if (c.angle < widest - BOSS_BEHIND_SLACK - ANGLE_EPS) continue;
+    if (!best || c.cost < best.cost) best = c;
+  }
+  return best?.tile;
+}
+
+/** Ends a strike: he is in the `hide` phase again and plans at once. */
+function endStrike(b: Enemy, s: BossState): void {
+  delete s.strike;
+  delete s.goal;
+  b.repath = 0;
+}
+
+/**
+ * The clocks of his two phases (AI stage B Task 5), once a tick before he moves. An active boss is in the `hide`
+ * phase, or on a strike while `s.strike` is set.
+ * - On a strike: a tick with the player's line of sight on him counts; the strike ends (endStrike) once
+ *   BOSS_STRIKE_TIME of them have passed or he has lost BOSS_HURT health since it began.
+ * - Hiding: `hidSince` is the tick since which he has stood on `hideGoal` with his whole body hidden, unset otherwise.
+ *   When that has lasted BOSS_HIDE_TIME his next plan is brought forward to this tick (bossPlan starts the strike).
+ */
+export function bossPhase(world: World, b: Enemy, s: BossState): void {
+  if (s.strike) {
+    if (lineOfSight(world, world.player.pos, b.pos)) s.strike.seen++;
+    if (s.strike.health - b.health >= BOSS_HURT || s.strike.seen >= STRIKE_TICKS) endStrike(b, s);
+    return;
+  }
+  if (s.hideGoal && dist(b.pos, s.hideGoal) <= ON_TILE_EPS && hidden(world, s.hideGoal)) {
+    s.hidSince ??= world.tick;
+    if (world.tick - s.hidSince === HIDE_TICKS) b.repath = 0;
+  } else {
+    delete s.hidSince;
+  }
+}
+
+/**
+ * Where the active boss goes and how (AI stage B Task 5); ratzenhuber.ts asks at most every REPATH_INTERVAL, and at
+ * once when a phase ends (bossPhase). `stealth` true: he runs (BOSS_RUN_SPEED) along the route that keeps out of the
+ * player's sight, over tiles BOSS_RANGE[0] or more from him (keepsOff), so the goals below are picked only among
+ * tiles he has such a route to; false: he walks the shortest way, as before Task 5. A goal equal to his own position
+ * means he stands. He always knows where the player is and which way he looks; no rng value is drawn.
+ * 1. On a strike: he runs to `s.goal`, the band tile behind the player (strikeGoal). The goal is kept while he may
+ *    fight from it (fightTile), so a player who turns on the spot does not send him elsewhere; one that no longer
+ *    qualifies, or that he has reached, is replaced by a new pick, so he keeps moving until the strike ends
+ *    (bossPhase). With no tile to strike from the strike ends and rule 2 applies.
+ * 2. Hiding: once he has stood hidden for BOSS_HIDE_TIME and there is a tile to strike from, the strike begins
+ *    (`s.strike`, rule 1). Otherwise he runs to `s.hideGoal` (hideGoal) and stands there, facing the player; the tile
+ *    is kept while he may hide on it (hideTile) and picked again otherwise. With no band tile (the player outside the
+ *    arena, or behind its shut door) he so stays hidden, BOSS_RANGE[0] or more from the player, and never waits at
+ *    the door.
+ * 3. Backing off comes first, in either phase: while the player is nearer than BOSS_RANGE[0] he walks to the band
+ *    tile fewest flood steps away (nearestBand), as before Task 5, and takes up rule 1 or 2 again from there (their
+ *    goals are kept or picked as above meanwhile). With no band tile he runs on to his goal.
+ * 4. With no tile to hide on at all (an arena without pillars, the player inside) and no strike: the band and
+ *    far-side rhythm of bossGoal, at a walk, which backs off by its own rule.
+ */
+export function bossPlan(world: World, b: Enemy, s: BossState): { goal: Vec2; stealth: boolean } {
+  let goal: Vec2 | undefined;
+  if (s.strike) {
+    if (!s.goal || sameTile(b.pos, s.goal) || !fightTile(world, b, s.goal)) {
+      const next = strikeGoal(world, b, s.arena);
+      if (next) s.goal = next;
+      else endStrike(b, s);
+    }
+    if (s.strike) goal = s.goal;
+  }
+  if (!goal && s.hideGoal && s.hidSince !== undefined && world.tick - s.hidSince >= HIDE_TICKS) {
+    goal = strikeGoal(world, b, s.arena);
+    if (goal) {
+      delete s.hideGoal;
+      delete s.hidSince;
+      s.strike = { health: b.health, seen: 0 };
+      s.goal = goal;
+    }
+  }
+  if (!goal) {
+    if (!s.hideGoal || !hideTile(world, b, s.hideGoal, false)) {
+      const next = hideGoal(world, b, s.arena);
+      delete s.hidSince;
+      if (next) s.hideGoal = next;
+      else delete s.hideGoal;
+    }
+    if (!s.hideGoal) return { goal: bossGoal(world, b, s), stealth: false };
+    delete s.goal;
+    goal = s.hideGoal;
+  }
+  if (dist(b.pos, world.player.pos) < BOSS_RANGE[0]) {
+    const back = nearestBand(world, b, s.arena);
+    if (back) return { goal: back, stealth: false };
+  }
+  return { goal: { x: goal.x, y: goal.y }, stealth: true };
+}
+
+/**
+ * Where the active boss walks when his arena has no tile to hide on (bossPlan rule 4; all he did before AI stage B
+ * Task 5). A goal equal to his own position means he holds his ground. He always knows where the player is; no rng
+ * value is drawn.
  * 1. Once BOSS_FLANK_EVERY seconds have passed since `flankTick` (the activation at first) he picks the far side of
  *    the player: the band tile (bandTiles) with the widest angle round the player from his own position, the first in
  *    row-major order on a tie; `flankTick` becomes this tick. The tile is stored as `s.goal` and kept until he stands

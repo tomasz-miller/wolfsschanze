@@ -1,16 +1,13 @@
 import { DT } from '../../../core/fixedStep';
 import { angleTo } from '../../../core/math';
 import type { Vec2 } from '../../../core/math';
-import { newEnemy } from '../../enemy';
 import { moveEnemyBy } from '../../movement';
 import {
   AIM_TIME,
   BLOCKED_REPATH_TIME,
-  BOSS_DOG_INTERVAL,
-  BOSS_DOGS_ALIVE,
-  BOSS_DOGS_TOTAL,
   BOSS_GRAZE,
   BOSS_PISTOL,
+  BOSS_RUN_SPEED,
   ENEMY_ATTACK_RANGE,
   ENEMY_RADIUS,
   ENEMY_SPEED,
@@ -23,90 +20,35 @@ import { attackReady, enemyAttack } from '../combat';
 import { findPath, isWalkable } from '../pathfind';
 import { canSee, lineOfSight } from '../perception';
 import { activateBoss, setState } from '../state';
-import { arenaFloor, bossGoal, dist, inArena, sameTile } from './bossMove';
-import type { Arena } from './bossMove';
+import { makeWay, releaseDogs } from './bossDogs';
+import { arenaFloor, bossPhase, bossPlan, dist, inArena, keepsOff, sameTile } from './bossMove';
+import { stealthCost, stealthPath } from './stealth';
 
 /** Distance at which a path node counts as reached (the boss is then snapped onto it). */
 const ARRIVE_EPS = 1e-6;
 /** A tick's movement shorter than this counts as no progress. */
 const STALL_EPS = 1e-6;
-/** Ticks between two periodic dog releases, counted from the activation tick. */
-const DOG_TICKS = Math.round(BOSS_DOG_INTERVAL / DT);
-
 /** Tiles round his own: the most first steps a path search can be asked to do without. */
 const NEIGHBOURS = 8;
 
 /** Ticks between the start of an aim and its shot. */
 const AIM_TICKS = Math.round(AIM_TIME / DT);
 
-/** True if a circle of radius `r` at `c` overlaps tile (x, y). */
-function circleOverlapsTile(c: Vec2, r: number, x: number, y: number): boolean {
-  const nx = Math.min(Math.max(c.x, x), x + 1);
-  const ny = Math.min(Math.max(c.y, y), y + 1);
-  return (c.x - nx) ** 2 + (c.y - ny) ** 2 < r * r;
-}
-
 /**
- * The free arena tile nearest the boss for a new dog (R16d): walkable empty floor (no solid decor), not the player's
- * tile, and overlapped by no living actor's circle. Ties go to the first tile in row-major order.
+ * His speed in tiles per second (AI stage B Task 5): he runs (BOSS_RUN_SPEED) where his last plan said so (`s.run`: to
+ * his hiding tile and on a strike), and walks (ENEMY_SPEED.boss) otherwise: backing off from a player nearer than
+ * BOSS_RANGE[0], and with no tile to hide on.
  */
-function dogTile(world: World, b: Enemy, a: Arena): Vec2 | undefined {
-  const p = world.player.pos;
-  let best: Vec2 | undefined;
-  let bestD = Infinity;
-  for (let y = a.y0; y <= a.y1; y++) {
-    for (let x = a.x0; x <= a.x1; x++) {
-      if (!arenaFloor(world, a, x, y) || !isWalkable(world, x, y)) continue;
-      if ((Math.floor(p.x) === x && Math.floor(p.y) === y) || circleOverlapsTile(p, PLAYER_RADIUS, x, y)) continue;
-      if (world.enemies.some((e) => e.state !== 'dead' && circleOverlapsTile(e.pos, ENEMY_RADIUS, x, y))) continue;
-      const c = { x: x + 0.5, y: y + 0.5 };
-      const d = dist(c, b.pos);
-      if (d < bestD) {
-        best = c;
-        bestD = d;
-      }
-    }
-  }
-  return best;
+function speed(s: BossState): number {
+  return s.run ? BOSS_RUN_SPEED : ENEMY_SPEED.boss;
 }
 
 /**
- * Dog release (R16d). Every DOG_TICKS after the activation tick one more dog falls due while fewer than
- * BOSS_DOGS_ALIVE of his are alive or owed (activation itself owes BOSS_DOGS_ALIVE). Owed dogs are released at once,
- * each on dogTile; with no free tile they wait for a later tick. Never more than BOSS_DOGS_ALIVE alive, never more than
- * BOSS_DOGS_TOTAL in all. A dog is a normal enemy that chases the player from the start (`owner` = the boss), counts in
- * `stats.enemies` and barks.
- */
-function releaseDogs(world: World, b: Enemy, s: BossState): void {
-  const alive = (): number => world.enemies.filter((e) => e.owner === b.id && e.state !== 'dead').length;
-  const since = world.tick - s.activeTick;
-  if (since > 0 && since % DOG_TICKS === 0 && alive() + s.dogsOwed < BOSS_DOGS_ALIVE) s.dogsOwed++;
-  while (s.dogsOwed > 0) {
-    if (s.dogsReleased >= BOSS_DOGS_TOTAL || alive() >= BOSS_DOGS_ALIVE) {
-      s.dogsOwed = 0;
-      return;
-    }
-    const tile = dogTile(world, b, s.arena);
-    if (!tile) return;
-    const p = world.player.pos;
-    const id = world.enemies.reduce((m, e) => Math.max(m, e.id), -1) + 1;
-    const dog = newEnemy(id, 'dog', tile.x, tile.y, angleTo(tile, p), 'chase', []);
-    dog.owner = b.id;
-    dog.lastSeen = { x: p.x, y: p.y };
-    world.enemies.push(dog);
-    world.stats.enemies++;
-    world.events.push({ t: 'bark', enemy: dog.id });
-    s.dogsOwed--;
-    s.dogsReleased++;
-  }
-}
-
-/**
- * Walks one tick along `b.path` at ENEMY_SPEED.boss, without turning: his facing is the caller's. With no progress for
+ * Walks one tick along `b.path` at `tilesPerSec`, without turning: his facing is the caller's. With no progress for
  * BLOCKED_REPATH_TIME (another actor in the way) the path is dropped and planned again, around the enemy that held him
  * up (`blockedBy`).
  */
-function walk(world: World, b: Enemy): void {
+function walk(world: World, b: Enemy, tilesPerSec: number): void {
   const node = b.path[0];
   if (!node) return;
   const from = { x: b.pos.x, y: b.pos.y };
@@ -115,7 +57,7 @@ function walk(world: World, b: Enemy): void {
   const d = Math.hypot(dx, dy);
   let blocker: ReturnType<typeof moveEnemyBy> = undefined;
   if (d > 0) {
-    const len = Math.min(d, ENEMY_SPEED.boss * DT);
+    const len = Math.min(d, tilesPerSec * DT);
     blocker = moveEnemyBy(world, b, (dx / d) * len, (dy / d) * len);
   }
   if (dist(b.pos, node) <= ARRIVE_EPS) {
@@ -135,6 +77,9 @@ function walk(world: World, b: Enemy): void {
   }
   b.stall += DT;
   b.blockedBy = typeof blocker === 'number' ? blocker : undefined;
+  // One of his own dogs in his way backs off at once (makeWay), whatever it was doing.
+  const dog = typeof blocker === 'number' ? world.enemies.find((e) => e.id === blocker) : undefined;
+  if (dog && dog.owner === b.id && dog.giveWay === 0) makeWay(dog, b.id);
   if (b.stall > BLOCKED_REPATH_TIME) {
     b.path = [];
     b.repath = 0;
@@ -163,11 +108,11 @@ function intoPlayer(from: Vec2, to: Vec2, p: Vec2): boolean {
  * a wall or a pillar corner turns the step into the player, which the straight line of intoPlayer cannot tell. The
  * step is only tried: his position is put back, and a move has no other effect.
  */
-function heldByPlayer(world: World, b: Enemy, to: Vec2): boolean {
+function heldByPlayer(world: World, b: Enemy, to: Vec2, tilesPerSec: number): boolean {
   const { x, y } = b.pos;
   const d = Math.hypot(to.x - x, to.y - y);
   if (d === 0) return false;
-  const len = Math.min(d, ENEMY_SPEED.boss * DT);
+  const len = Math.min(d, tilesPerSec * DT);
   const blocker = moveEnemyBy(world, b, ((to.x - x) / d) * len, ((to.y - y) / d) * len);
   const moved = Math.hypot(b.pos.x - x, b.pos.y - y);
   b.pos.x = x;
@@ -176,8 +121,11 @@ function heldByPlayer(world: World, b: Enemy, to: Vec2): boolean {
 }
 
 /**
- * A path over arena floor to `goal` (findPath with an arena filter, so he never leaves the arena or opens a door). He
- * walks round the player, not through him. The searches, the first path found wins:
+ * A path over arena floor to `goal`, so he never leaves the arena or opens a door: the shortest (findPath with an arena
+ * filter), or with `stealth` the one that keeps out of the player's sight (stealthPath over the same tiles: tiles the
+ * player sees cost more, tiles in his view more still, see STEALTH_COST). Either way he walks round the player, not
+ * through him. The searches, the first path found wins (a run, `stealth`, first tries only the tiles of search 1 that
+ * are BOSS_RANGE[0] or more from the player, keepsOff):
  * 1. arena floor without the player's tile and its eight neighbours;
  * 2. arena floor without the player's own tile (he is already beside the player, or the only way is past him);
  * 3. plain arena floor, the last resort (the goal is the player's own tile, or the player stands in the only gap).
@@ -191,7 +139,7 @@ function heldByPlayer(world: World, b: Enemy, to: Vec2): boolean {
  * the player (pinned in a corner) there is no path and he stands where he is, so he never pushes into a player who
  * stands still for longer than one stall (BLOCKED_REPATH_TIME).
  */
-function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
+function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2, stealth: boolean): Vec2[] {
   const p = world.player.pos;
   const px = Math.floor(p.x);
   const py = Math.floor(p.y);
@@ -200,15 +148,29 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
   const beside = (x: number, y: number): boolean => floor(x, y) && !(x === px && y === py);
   const blocker = b.blockedBy === undefined ? undefined : world.enemies.find((e) => e.id === b.blockedBy);
   const avoid = blocker ? { x: Math.floor(blocker.pos.x), y: Math.floor(blocker.pos.y) } : undefined;
-  for (const filter of [clear, beside, floor]) {
+  const tilesPerSec = speed(s);
+  const cost = stealth ? stealthCost(world, b) : undefined;
+  const search = (around: Vec2 | undefined, open: (x: number, y: number) => boolean): Vec2[] | null =>
+    cost
+      ? stealthPath(
+          world,
+          b.pos,
+          goal,
+          (x, y) => open(x, y) && isWalkable(world, x, y) && !(around && around.x === x && around.y === y),
+          cost,
+        )
+      : findPath(world, b.pos, goal, MAX_PATH_NODES, around, open);
+  // A run keeps BOSS_RANGE[0] from the player (keepsOff) while there is such a way; a walk never asks.
+  const off = (x: number, y: number): boolean => clear(x, y) && keepsOff(world, b, x, y);
+  for (const filter of stealth ? [off, clear, beside, floor] : [clear, beside, floor]) {
     for (const around of avoid ? [avoid, undefined] : [undefined]) {
       const closed: Vec2[] = [];
       const open = (x: number, y: number): boolean => filter(x, y) && !closed.some((c) => c.x === x && c.y === y);
       for (let tries = 0; tries <= NEIGHBOURS; tries++) {
-        const path = findPath(world, b.pos, goal, MAX_PATH_NODES, around, open);
+        const path = search(around, open);
         if (!path) break;
         const first = path[0];
-        if (!first || !(intoPlayer(b.pos, first, p) || heldByPlayer(world, b, first))) return path;
+        if (!first || !(intoPlayer(b.pos, first, p) || heldByPlayer(world, b, first, tilesPerSec))) return path;
         closed.push({ x: Math.floor(first.x), y: Math.floor(first.y) });
       }
     }
@@ -217,23 +179,25 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2): Vec2[] {
 }
 
 /**
- * Movement of the active boss (AI stage B): at most every REPATH_INTERVAL he asks bossGoal where to go and plans a path
- * there (pathTo); a goal at his own position stops him, one in his own tile is walked to directly. Then one tick of
- * walking.
+ * Movement of the active boss (AI stage B): at most every REPATH_INTERVAL he asks bossPlan where to go and how, and
+ * plans a path there (pathTo); a goal at his own position stops him, one in his own tile is walked to directly. Then
+ * one tick of walking, or of running (speed).
  */
 function move(world: World, b: Enemy, s: BossState): void {
   if (b.repath <= 0) {
     b.repath = REPATH_INTERVAL;
-    const goal = bossGoal(world, b, s);
+    const { goal, stealth } = bossPlan(world, b, s);
+    if (stealth) s.run = true;
+    else delete s.run;
     if (dist(b.pos, goal) <= ARRIVE_EPS) b.path = [];
     else if (sameTile(b.pos, goal)) b.path = [goal];
-    else b.path = pathTo(world, b, s, goal);
+    else b.path = pathTo(world, b, s, goal, stealth);
   }
   if (b.path.length === 0) {
     b.stall = 0;
     return;
   }
-  walk(world, b);
+  walk(world, b, speed(s));
 }
 
 /**
@@ -276,9 +240,11 @@ function shoot(world: World, b: Enemy, s: BossState): void {
 /**
  * One tick of Hans Ratzenhuber, boss 1 (Task 16), called by updateEnemies instead of the general FSM (R16e). Inactive
  * he stands facing his spawn facing until the player's centre is in his arena or he sees the player (a heard shot and
- * a hit activate him elsewhere, see activateBoss); active for good, he releases his dogs (releaseDogs) and fights on
- * the move (AI stage B): he moves (move), turns to face the player wherever he walks, and shoots (shoot), in that
- * order every tick. His state is `chase`, or `attack` while he aims. He never enters pain or the alarm states.
+ * a hit activate him elsewhere, see activateBoss); active for good, he fights on the move (AI stage B): his phase
+ * clocks run (bossPhase: he hides behind a pillar, strikes from behind the player and hides again), he moves (move),
+ * releases the dogs that are due (releaseDogs in bossDogs.ts, after his move so that he has picked his hiding tile
+ * before they pick theirs), turns to face the player wherever he goes, and shoots (shoot) whenever he sees the player,
+ * in that order every tick. His state is `chase`, or `attack` while he aims. He never enters pain or the alarm states.
  */
 export function updateRatzenhuber(world: World, b: Enemy): void {
   const s = b.boss;
@@ -288,8 +254,9 @@ export function updateRatzenhuber(world: World, b: Enemy): void {
     if (!inArena(s.arena, Math.floor(p.x), Math.floor(p.y)) && !canSee(world, b)) return;
     activateBoss(world, b);
   }
-  releaseDogs(world, b, s);
+  bossPhase(world, b, s);
   move(world, b, s);
+  releaseDogs(world, b, s);
   b.angle = angleTo(b.pos, world.player.pos);
   shoot(world, b, s);
 }

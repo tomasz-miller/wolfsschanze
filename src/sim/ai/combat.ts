@@ -64,6 +64,8 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
   if (!e || e.state === 'dead') return;
   e.health -= dmg;
   world.events.push({ t: 'hit', target: e.id, dmg });
+  // A hit ends a boss dog's lurking for good (sim/ai/bosses/bossDogs.ts): it charges, or it is dead.
+  delete e.lurk;
   if (e.health <= 0) {
     e.health = 0;
     setState(e, 'dead');
@@ -76,9 +78,13 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
     }
     if (e.kind === 'boss') world.events.push({ t: 'bossDown' });
     if (e.boss) {
-      // A dead boss keeps no movement goal and no aim (unset, never `undefined`-valued: hashWorld).
+      // A dead boss keeps no movement goal, phase or aim (unset, never `undefined`-valued: hashWorld).
       delete e.boss.goal;
       delete e.boss.aimTick;
+      delete e.boss.hideGoal;
+      delete e.boss.hidSince;
+      delete e.boss.strike;
+      delete e.boss.run;
     }
     return;
   }

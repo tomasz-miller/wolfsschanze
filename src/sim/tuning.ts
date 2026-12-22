@@ -128,6 +128,51 @@ export const BOSS_FLANK_EVERY = 4;
  */
 export const BOSS_GRAZE = 0.05;
 
+/**
+ * Ratzenhuber runs at this speed, in tiles per second, to his hiding tile and on a strike (AI stage B Task 5); backing
+ * off from a player nearer than BOSS_RANGE[0], and with no tile to hide on, he walks at ENEMY_SPEED.boss. A starting
+ * value, to be tuned in play.
+ */
+export const BOSS_RUN_SPEED = 2.6;
+/** Seconds Ratzenhuber stands hidden on his hiding tile before he strikes (AI stage B Task 5). A starting value. */
+export const BOSS_HIDE_TIME = 0.6;
+/**
+ * A strike of Ratzenhuber's ends, and he runs back into hiding, once the player has had line of sight to him for this
+ * many seconds since it began (AI stage B Task 5). A starting value.
+ */
+export const BOSS_STRIKE_TIME = 2;
+/** A strike also ends once he has taken this much damage since it began (AI stage B Task 5). A starting value. */
+export const BOSS_HURT = 40;
+/**
+ * Ratzenhuber's strike tile may be this much less far behind the player, in radians, than the tile farthest behind him
+ * (the widest angle from the player's view direction): among those tiles he takes the one with the cheapest route
+ * (strikeGoal in sim/ai/bosses/bossMove.ts). A starting value.
+ */
+export const BOSS_BEHIND_SLACK = (45 * Math.PI) / 180;
+/**
+ * Half-width, in radians, of what counts as the player's view for the routes of Ratzenhuber and his dogs (STEALTH_COST):
+ * a tile within this angle of the player's facing that he has line of sight to is in his view. A starting value.
+ */
+export const PLAYER_VIEW_HALF_ANGLE = (45 * Math.PI) / 180;
+/**
+ * Route costs of Ratzenhuber and his dogs (sim/ai/bosses/stealth.ts, AI stage B Task 5). A step onto a tile costs its
+ * length (1, or sqrt(2) on a diagonal) times 1 plus: `seen` if the player has line of sight to the tile's centre, plus
+ * `view` if it also lies in his view (PLAYER_VIEW_HALF_ANGLE), plus `taken` if another living enemy stands on it, plus
+ * `side` for a dog on the side of the player the first dog took (DOG_SIDE). Starting values.
+ */
+export const STEALTH_COST = { seen: 1, view: 4, taken: 8, side: 4 } as const;
+/** Seconds a dog of Ratzenhuber's lurks out of sight at most before it charges on its own (AI stage B Task 5). */
+export const DOG_LURK_MAX = 4;
+/** A lurking dog of Ratzenhuber's charges once the player is within this many tiles of it (AI stage B Task 5). */
+export const DOG_LURK_NEAR = 2.5;
+/**
+ * The second charging dog of Ratzenhuber's keeps off the side the first took (AI stage B Task 5): tiles within `dist`
+ * tiles of the player whose bearing from him is within `angle` radians of the first dog's approach (the node of its
+ * path nearest the player that is still `at` tiles from him, or the dog itself) cost STEALTH_COST.side more. Starting
+ * values.
+ */
+export const DOG_SIDE = { angle: (75 * Math.PI) / 180, dist: 3, at: 2 } as const;
+
 /** A player firearm shot is heard by enemies at most this many tiles away along passable tiles (R13a). */
 export const NOISE_MAX_DIST = 20;
 /**
