@@ -38,9 +38,18 @@ function tick(w: World, cmd: Command = IDLE): SimEvent[] {
   return takeEvents(w);
 }
 
+/**
+ * The dev arena without its two pillars. Nothing hides him from a player inside it, so he keeps the band and far-side
+ * rhythm of bossGoal: all he did before AI stage B Task 5, and what he falls back on with no tile to hide on.
+ */
+const OPEN: LevelSource = {
+  ...BOSS_ARENA_LEVEL,
+  grid: BOSS_ARENA_LEVEL.grid.map((r, y) => (y === 2 || y === 6 ? `${r.slice(0, 8)}.${r.slice(9)}` : r)),
+};
+
 /** The dev arena with a god-mode player at `player` and the boss, optionally moved to `at`, activated by a hit. */
-function fight(player: Vec2, at?: Vec2, seed = 4): World {
-  const w = createWorld(parseLevel(BOSS_ARENA_LEVEL), seed, DEFAULT_LOADOUT);
+function fight(player: Vec2, at?: Vec2, seed = 4, level: LevelSource = BOSS_ARENA_LEVEL): World {
+  const w = createWorld(parseLevel(level), seed, DEFAULT_LOADOUT);
   w.player.god = true;
   w.player.pos = { x: player.x, y: player.y };
   if (at) boss(w).pos = { x: at.x, y: at.y };
@@ -77,7 +86,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
   });
 
   it('approaches when the player is beyond 6 tiles', () => {
-    const w = fight({ x: 5.5, y: 1.5 });
+    const w = fight({ x: 5.5, y: 1.5 }, undefined, 4, OPEN);
     const b = boss(w);
     const p = w.player.pos;
     expect(dist(b.pos, p)).toBeGreaterThan(BOSS_RANGE[1]);
@@ -142,7 +151,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
   });
 
   it('every BOSS_FLANK_EVERY he heads for the far side of the player', () => {
-    const w = fight({ x: 8.5, y: 4.5 });
+    const w = fight({ x: 8.5, y: 4.5 }, undefined, 4, OPEN);
     const b = boss(w);
     const p = w.player.pos;
     // In the band with line of sight he first holds his ground.
@@ -161,7 +170,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
   });
 
   it('after each move to the far side he holds for BOSS_FLANK_EVERY before the next', () => {
-    const w = fight({ x: 8.5, y: 4.5 });
+    const w = fight({ x: 8.5, y: 4.5 }, undefined, 4, OPEN);
     const b = boss(w);
     // Per tick: did he move? Two moves to the far side and the hold between them fit in 30 s.
     const moving: boolean[] = [];
@@ -206,7 +215,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
   });
 
   it('gives up a far-side goal the player steps onto, and never walks up to him', () => {
-    const w = fight({ x: 8.5, y: 4.5 });
+    const w = fight({ x: 8.5, y: 4.5 }, undefined, 4, OPEN);
     const b = boss(w);
     const s = b.boss!;
     const p = w.player.pos;
@@ -237,7 +246,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
   it('with a still player right beside him he backs off round the player instead of pushing into him', () => {
     // Regression: his nearest band tiles are south of the player, and the last-resort path went through the
     // player's tile, so he pushed into a player who stood still for good (each aim reset his stall timer).
-    const w = fight({ x: 6.5, y: 2.5 }, { x: 6.5, y: 1.5 });
+    const w = fight({ x: 6.5, y: 2.5 }, { x: 6.5, y: 1.5 }, 4, OPEN);
     const b = boss(w);
     const p = w.player.pos;
     // The shortest way out of BOSS_RANGE[0] is 2.83 tiles along the north wall, 2.02 s at his 1.4 tiles a second.
@@ -256,7 +265,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
   it('touching a still player who stands between him and his way out, he leaves by another way', () => {
     // Both in tile (9,4), the player south-west of him, where the shortest way to his far-side goal starts.
     // Walking on into the player held him there for good.
-    const w = fight({ x: 9.16, y: 4.62 }, { x: 9.43, y: 4.14 });
+    const w = fight({ x: 9.16, y: 4.62 }, { x: 9.43, y: 4.14 }, 4, OPEN);
     const b = boss(w);
     const p = w.player.pos;
     b.boss!.goal = { x: 5.5, y: 6.5 };
@@ -279,7 +288,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     // He stands against the north wall of the arena, the player right below him, 0.56 away. East and west along the
     // wall are free, but the first nodes that way are tile centres 0.2 south of him, so the walk there passes the
     // player at 0.549, a hair inside touching: taken for a walk into the player, it left him with no path for good.
-    const w = fight({ x: 7.5, y: 1.86 }, { x: 7.5, y: 1.3 });
+    const w = fight({ x: 7.5, y: 1.86 }, { x: 7.5, y: 1.3 }, 4, OPEN);
     const b = boss(w);
     const p = w.player.pos;
     let pushing = 0;
@@ -300,7 +309,7 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     // He stands under the south pillar, its corner above him, the player touching him to the south-west. His way out
     // starts north-west: the straight line leads away from the player, but the pillar stops the step north and what
     // is left of it goes west, into the player. He kept that path and pushed for good; east along the pillar is free.
-    const w = fight({ x: 7.5, y: 7.7 }, { x: 7.9, y: 7.3 });
+    const w = fight({ x: 7.5, y: 7.7 }, { x: 7.9, y: 7.3 }, 4, OPEN);
     const b = boss(w);
     const p = w.player.pos;
     let pushing = 0;
@@ -327,7 +336,8 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
 
   it('keeps the stall of a blocked walk across his aims, so it reaches BLOCKED_REPATH_TIME while he shoots', () => {
     // A guard stands in the gap with his back to the player and never notices him; the boss's goal is beyond the
-    // gap, so the guard holds him up for good while he shoots at the player behind him.
+    // gap (his only tiles out of the player's sight are there), so the guard holds him up for good while he shoots at
+    // the player behind him.
     const w = createWorld(
       parseLevel({ ...GAP, objects: [...GAP.objects, { type: 'enemy', kind: 'guard', x: 4.5, y: 2.5, facing: 'E' }] }),
       4,
@@ -338,7 +348,6 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
     const guard = w.enemies.find((e) => e.kind === 'guard')!;
     damageEnemy(w, b.id, 1);
     takeEvents(w);
-    b.boss!.goal = { x: 7.5, y: 2.5 };
     let shots = 0;
     let longest = 0;
     let replans = 0;
@@ -352,7 +361,8 @@ describe('Ratzenhuber on the move (AI stage B)', () => {
       if (b.stall > 0) expect(b.blockedBy).toBe(guard.id);
     }
     expect(guard.state).toBe('stand');
-    expect(b.boss!.goal).toEqual({ x: 7.5, y: 2.5 });
+    // AI stage B Task 5: what he wants beyond the gap is now the tile he hides on, out of the player's sight.
+    expect(b.boss!.hideGoal!.x).toBeGreaterThan(4);
     expect(shots).toBeGreaterThanOrEqual(3);
     expect(longest).toBeGreaterThan(BLOCKED_REPATH_TIME - 2 * DT);
     expect(replans).toBeGreaterThanOrEqual(2);
