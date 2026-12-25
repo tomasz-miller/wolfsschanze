@@ -1,5 +1,5 @@
 # Runtime of the model repo's engine/ package (versions from the bison-1 / groundhog-1 MLX model card).
 # transformers is pinned to the version pip resolved (via mlx-lm) in the first approved install.
-mlx==0.32.4
+mlx==0.32.5
 mlx-lm==0.32.2
-transformers==5.27.0
+transformers==5.27.1
