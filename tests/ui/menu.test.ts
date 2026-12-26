@@ -17,8 +17,11 @@ import { NO_RUNS } from '../../src/ui/story';
 const T0 = 100;
 const LATE = T0 + ANY_KEY_GUARD_SEC + 0.01;
 
+/** New Game opens a story page; Continue and the summary have none and go straight into play. */
+const RUNS: UiState['runs'] = { ...NO_RUNS, newGame: { pages: [{ text: ['A page.'] }], then: 'playing' } };
+
 function at(screen: Screen, over: Partial<UiState> = {}): UiState {
-  return { ...enterScreen(initialUi({ ...DEFAULT_OPTIONS }, true, T0), screen, T0), ...over };
+  return { ...enterScreen(initialUi({ ...DEFAULT_OPTIONS }, true, T0, RUNS), screen, T0), ...over };
 }
 const ids = (ui: UiState): string[] => layoutItems(ui).map((i) => i.id);
 const selId = (ui: UiState): string => layoutItems(ui)[ui.sel]!.id;

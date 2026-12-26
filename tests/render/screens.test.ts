@@ -17,6 +17,7 @@ import {
 } from '../../src/render/screens';
 import { enterScreen, initialUi, layoutItems, type UiState } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
+import { PROLOGUE } from '../../src/ui/story';
 import { summaryRows } from '../../src/ui/summary';
 import { TEXT } from '../../src/ui/text';
 
@@ -104,12 +105,13 @@ describe('drawScreen', () => {
     expect(shows(fb, TEXT.continue, ITEM_IDLE) || shows(fb, TEXT.continue, ITEM_SELECTED)).toBe(false);
   });
 
-  it('intro: clears to the background and draws every intro line wrapped, Dąb included, and the prompt', () => {
+  it('intro: clears to the background and draws every line of the page wrapped, Dąb included, and the prompt', () => {
     const fb = frame();
-    drawScreen(fb, ui('intro'));
+    const page = PROLOGUE[1]!;
+    drawScreen(fb, ui('intro', { story: { run: { pages: [page], then: 'playing' }, page: 0 } }));
     expect(count(fb, VIEW_GREY) + count(fb, HUD_GREY)).toBe(0);
-    for (const para of TEXT.intro) for (const line of wrapText(para, 280)) expect(shows(fb, line, TEXT_INK), line).toBe(true);
-    expect(shows(fb, 'Dąb,', TEXT_INK)).toBe(true);
+    for (const para of page.text) for (const line of wrapText(para, 280)) expect(shows(fb, line, TEXT_INK), line).toBe(true);
+    expect(shows(fb, 'Dąb.', TEXT_INK)).toBe(true);
     expect(shows(fb, TEXT.pressAnyKey, ITEM_IDLE)).toBe(true);
   });
 
@@ -272,7 +274,7 @@ describe('drawScreen: Tactical AI toggle and status', () => {
 
 describe('wrapText', () => {
   it('breaks at spaces so every line fits and no word is lost', () => {
-    for (const para of TEXT.intro) {
+    for (const para of PROLOGUE.flatMap((p) => p.text)) {
       const lines = wrapText(para, 200);
       for (const l of lines) expect(textWidth(l)).toBeLessThanOrEqual(200);
       expect(lines.join(' ')).toBe(para);

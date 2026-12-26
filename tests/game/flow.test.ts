@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { lockGranted, loopChange, screenChange, type Effect } from '../../src/game/flow';
 import { DEFAULT_OPTIONS } from '../../src/game/options';
+import { leavePlay, progress } from '../../src/game/progress';
 import { loadSave } from '../../src/game/save';
 import { createSession, type Session } from '../../src/game/session';
-import { storyRuns } from '../../src/game/storyRuns';
 import { BOSS_ARENA_LEVEL } from '../../src/level/levels';
 import type { LevelSource } from '../../src/level/types';
 import { memoryStore } from '../../src/platform/storage';
-import { enterFromPlay, enterScreen, initialUi, layoutItems, uiKey, type UiAction, type UiState } from '../../src/ui/menu';
+import { enterScreen, initialUi, layoutItems, uiKey, type UiAction, type UiState } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
 
 const fx = (prev: Screen, next: Screen, action: UiAction | null = null): Effect[] => screenChange(prev, next, action);
@@ -91,17 +91,16 @@ describe('the end of the episode', () => {
       { version: 1, levelIndex: from, loadout: { health: 90, ammo: 40, weapons: ['knife', 'pistol'], current: 'pistol' } },
       1,
     );
-    const title = initialUi({ ...DEFAULT_OPTIONS }, true, 0, storyRuns(levels, from, null));
+    const title = initialUi({ ...DEFAULT_OPTIONS }, true, 0, progress(levels, store, null).runs);
     session.world.status = 'complete';
-    const playing = { ...enterScreen(title, 'playing', 0), runs: storyRuns(levels, from, session.levelIndex) };
-    const summary = enterFromPlay(playing, 'summary', 1);
+    const summary = leavePlay(enterScreen(title, 'playing', 0), 'levelComplete', 1, progress(levels, store, session));
     const onSummary = saved();
     const r = uiKey(summary, 'Enter', false, 2);
     let ui: UiState = r.ui;
     for (const e of screenChange('summary', ui.screen, r.action)) {
       if (e === 'nextLevel') session?.nextLevel();
       else if (e === 'dropSession') session = null;
-      else if (e === 'refreshSave') ui = { ...ui, hasSave: saved() !== null };
+      else if (e === 'refreshSave') ui = { ...ui, ...progress(levels, store, session) };
     }
     return { ui, session: session as Session | null, onSummary, saved: saved() };
   }
