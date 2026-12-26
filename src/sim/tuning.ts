@@ -43,12 +43,15 @@ export const DAMAGE_FALLOFF_MAX = 0.5;
 /** A shot breaks a lamp when the ray passes within this many tiles of the lamp centre. */
 export const LAMP_HIT_RADIUS = 0.08;
 
-/** Enemy walking speed in tiles per second (R11b). */
+/**
+ * Enemy walking speed in tiles per second (R11b). `boss` is Ratzenhuber's: his row in BOSS_TRAITS (sim/bossTraits.ts)
+ * takes it, and the sim reads a boss's speed there.
+ */
 export const ENEMY_SPEED = { guard: 1.6, soldier: 1.6, boss: 1.4, dog: 4.5 } as const;
 /**
  * Run speed in tiles per second of a guard or soldier in chase, running for the alarm or under a squad order (AI stage
  * A Task 2, ADR-006); see enemySpeed in sim/ai/fsm.ts. The officer's is in OFFICER; dogs have none, and the boss runs
- * by his own rules (BOSS_RUN_SPEED).
+ * by his own rules (`runSpeed` in sim/bossTraits.ts).
  */
 export const ENEMY_RUN_SPEED = { guard: 2.6, soldier: 2.6 } as const;
 /** Half-width of the enemy view cone: 60 degrees, stored in radians. */
@@ -146,7 +149,7 @@ export const BOSS_GRAZE = 0.05;
 /**
  * Ratzenhuber runs at this speed, in tiles per second, to his hiding tile and on a strike (AI stage B Task 5); backing
  * off from a player nearer than BOSS_RANGE[0], and with no tile to hide on, he walks at ENEMY_SPEED.boss. A starting
- * value, to be tuned in play.
+ * value, to be tuned in play. His row in BOSS_TRAITS (sim/bossTraits.ts) takes both speeds, and the sim reads them there.
  */
 export const BOSS_RUN_SPEED = 2.6;
 /** Seconds Ratzenhuber stands hidden on his hiding tile before he strikes (AI stage B Task 5). A starting value. */

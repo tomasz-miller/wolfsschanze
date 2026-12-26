@@ -85,7 +85,15 @@ export function loopChange(prev: Screen, next: Screen): Effect[] {
 }
 
 /**
- * Bake the lighting of the session's level now? From the second frame drawn since the story pages opened (`frames`), so
+ * Frames drawn since the current screen opened, after an input took `prev` to `next`: a new screen starts at 0, staying
+ * on one (turning a story page) keeps the count. game.ts adds one for each frame it draws.
+ */
+export function framesShown(frames: number, prev: Screen, next: Screen): number {
+  return next === prev ? frames : 0;
+}
+
+/**
+ * Bake the lighting of the session's level now? From the second frame drawn since the story pages opened (`frames`, see framesShown), so
  * the browser shows the page before the bake holds up a frame, and already on the first page, because Esc can skip the
  * rest. Only for a story that leads into play: after the epilogue nothing is played.
  */

@@ -44,6 +44,12 @@ describe('leavePlay: the state when play stops', () => {
     expect(leavePlay(playing, 'levelComplete', T0, now)).toEqual(enterFromPlay(playing, 'summary', T0));
   });
 
+  it('does not type-check with the state of the screens as the progress', () => {
+    // It has both fields, but as they were when they were last read. `npm run typecheck` fails if this line compiles.
+    // @ts-expect-error a UiState is not a Progress
+    expect(leavePlay(playing, 'esc', T0, playing).screen).toBe('paused');
+  });
+
   it('the summary knows where the finished level leads: the next page, or the title after the last level', () => {
     // The runs from the title know of no level being played; those of the finished one must replace them.
     expect(playing.runs.summary.then).toBe('playing');

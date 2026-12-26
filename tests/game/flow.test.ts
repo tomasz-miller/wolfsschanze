@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lockGranted, loopChange, screenChange, shouldPrepare, type Effect } from '../../src/game/flow';
+import { framesShown, lockGranted, loopChange, screenChange, shouldPrepare, type Effect } from '../../src/game/flow';
 import { DEFAULT_OPTIONS } from '../../src/game/options';
 import { leavePlay, progress } from '../../src/game/progress';
 import { loadSave } from '../../src/game/save';
@@ -178,5 +178,60 @@ describe('shouldPrepare: the lamps are baked while a story page is open', () => 
     for (const s of ['title', 'playing', 'paused', 'dead', 'summary', 'options'] as const) {
       expect(shouldPrepare(on(s, intoPlay), 500), s).toBe(false);
     }
+  });
+});
+
+describe('framesShown: frames drawn since the screen opened', () => {
+  /** The screens and the frame count as game.ts keeps them: `key` applies an input, `draw` counts a frame. */
+  function game() {
+    const levels = [{ ...BOSS_ARENA_LEVEL, id: 'level1' }];
+    let ui: UiState = initialUi({ ...DEFAULT_OPTIONS }, false, 0, progress(levels, memoryStore(), null).runs);
+    let frames = 0;
+    let now = 0;
+    const go = (next: UiState): void => {
+      frames = framesShown(frames, ui.screen, next.screen);
+      ui = next;
+    };
+    return {
+      key: (code: string): void => go(uiKey(ui, code, false, (now += 1)).ui),
+      leave: (): void => go(leavePlay(ui, 'esc', (now += 1), { hasSave: false, runs: ui.runs })),
+      draw: (): void => void frames++,
+      state: () => ({ screen: ui.screen, page: ui.story.page, frames, prepare: shouldPrepare(ui, frames) }),
+    };
+  }
+
+  it('turning a page keeps the count', () => {
+    const g = game();
+    g.key('Enter');
+    g.draw();
+    expect(g.state()).toEqual({ screen: 'intro', page: 0, frames: 1, prepare: false });
+    g.key('Space');
+    expect(g.state()).toEqual({ screen: 'intro', page: 1, frames: 1, prepare: false });
+    g.draw();
+    expect(g.state()).toMatchObject({ frames: 2, prepare: true });
+  });
+
+  it('a second New Game counts from its own first frame', () => {
+    const g = game();
+    g.draw();
+    g.draw();
+    g.key('Enter');
+    expect(g.state()).toMatchObject({ screen: 'intro', frames: 0 });
+    for (let i = 0; i < 5; i++) g.draw();
+    g.key('Escape');
+    expect(g.state()).toMatchObject({ screen: 'playing', frames: 0 });
+    for (let i = 0; i < 5; i++) g.draw();
+    g.leave();
+    g.draw();
+    g.key('ArrowUp'); // wraps to Quit to title
+    g.key('Enter');
+    expect(g.state()).toMatchObject({ screen: 'title', frames: 0 });
+    for (let i = 0; i < 5; i++) g.draw();
+    g.key('Enter');
+    expect(g.state()).toEqual({ screen: 'intro', page: 0, frames: 0, prepare: false });
+    g.draw();
+    expect(g.state().prepare).toBe(false);
+    g.draw();
+    expect(g.state().prepare).toBe(true);
   });
 });

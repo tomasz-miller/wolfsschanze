@@ -42,6 +42,17 @@ describe('devLevelsFromSearch', () => {
     expect(pick('?level=2')).toMatchObject({ levels: undefined, warnings: { length: 1 } });
   });
 
+  it('level 7 is the last one: ?level=8 warns even when a level8 exists', () => {
+    const late: LevelSource[] = [7, 8].map((n) => ({ ...BOSS_ARENA_LEVEL, id: `level${n}` }));
+    expect(pick('?level=7', late)).toEqual({ levels: [late[0]], warnings: [] });
+    expect(pick('?level=8', late)).toEqual({ levels: undefined, warnings: [expect.stringContaining('"8"')] });
+  });
+
+  it('a repeated parameter takes the first value', () => {
+    expect(pick('?level=3&level=2', four)).toEqual({ levels: [four[2]], warnings: [] });
+    expect(pick('?level=nope&level=2', four)).toMatchObject({ levels: undefined, warnings: { length: 1 } });
+  });
+
   it('?level=1 and no parameter: no warning', () => {
     for (const search of ['?level=1', '', '?dev', '?give=all']) {
       expect(pick(search, four), search).toEqual({ levels: undefined, warnings: [] });

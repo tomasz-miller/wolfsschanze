@@ -16,7 +16,15 @@ import { CAMPAIGN } from './level/levels';
 import { devLevelsFromSearch } from './dev/level';
 import { loadoutFromSearch } from './dev/loadout';
 import { abArms, devCheat, devFlags, giveAll, sessionStoreFor, smoothFrameMs, toggleGod } from './game/dev';
-import { FROZEN_SCREENS, lockGranted, loopChange, screenChange, shouldPrepare, type Effect } from './game/flow';
+import {
+  FROZEN_SCREENS,
+  framesShown,
+  lockGranted,
+  loopChange,
+  screenChange,
+  shouldPrepare,
+  type Effect,
+} from './game/flow';
 import { loadOptions, saveOptions, type Options } from './game/options';
 import { leavePlay, progress } from './game/progress';
 import { loadSave } from './game/save';
@@ -89,7 +97,7 @@ let renderTime = 0;
 let session: Session | null = null;
 /** Set when a screen over a frozen frame opens: the next frame renders the world once more under it. */
 let freezeNext = false;
-/** Frames drawn since the current screen opened; turning a story page opens no screen. */
+/** Frames drawn since the current screen opened (`framesShown`). */
 let screenFrames = 0;
 /** Clock time (seconds, the render clock) Dąb's death was seen; drives the death camera. Null while alive. */
 let deathAt: number | null = null;
@@ -231,7 +239,7 @@ function run(effects: readonly Effect[]): void {
 function apply(r: UiResult): void {
   const prev = ui.screen;
   ui = r.ui;
-  if (ui.screen !== prev) screenFrames = 0;
+  screenFrames = framesShown(screenFrames, prev, ui.screen);
   run([...screenChange(prev, ui.screen, r.action), ...loopChange(prev, ui.screen)]);
 }
 

@@ -5,8 +5,11 @@ import { nextScreen } from '../ui/screens';
 import { loadSave } from './save';
 import { storyRuns } from './storyRuns';
 
-/** What the screens know of the save and the session: is Continue offered, and where each way into play leads. */
-export type Progress = Pick<UiState, 'hasSave' | 'runs'>;
+/**
+ * What the screens know of the save and the session: is Continue offered, and where each way into play leads. `screen`
+ * is never set; it only keeps a whole UiState, whose progress may be stale, from passing as one.
+ */
+export type Progress = Pick<UiState, 'hasSave' | 'runs'> & { screen?: never };
 
 /** The progress over `levels` with the autosave in `store`, while `session` (null without one) is being played. */
 export function progress(
