@@ -1,9 +1,14 @@
+import { angleTo, normAngle } from '../../src/core/math';
+import type { Vec2 } from '../../src/core/math';
 import { createRng } from '../../src/core/rng';
 import { LEVEL_1, TEST_LEVEL } from '../../src/level/levels';
 import { parseLevel } from '../../src/level/parse';
+import type { LevelSource } from '../../src/level/types';
+import { damageEnemy } from '../../src/sim/ai/combat';
+import { lineOfSight } from '../../src/sim/ai/perception';
 import { hashWorld } from '../../src/sim/hash';
-import type { Command, SimEvent, SquadAdvice, World } from '../../src/sim/types';
-import { DEFAULT_LOADOUT, createWorld, step, takeEvents } from '../../src/sim/world';
+import type { Command, Loadout, SimEvent, SquadAdvice, World } from '../../src/sim/types';
+import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../src/sim/world';
 
 /**
  * Pinned hashes of vanilla play (no tactical advice), first taken at the branch's merge-base with main (256af0d), before
@@ -105,4 +110,63 @@ export async function runVanillaAsync(
 
 export function vanillaHash(which: 'level1' | 'test'): string {
   return hashWorld(runVanilla(which).world);
+}
+
+/**
+ * Pinned hash of runRatzenhuberFight, under the same rule as GOLDEN_HASH: it changes only in a task that changes the
+ * fight on purpose, in its own commit, with the old value and the reason kept here. The vanilla runs never reach
+ * Ratzenhuber, so they pin nothing about him. First taken in the campaign foundation, with the same value at 017e132,
+ * before the traits table and the boss registry.
+ */
+export const RATZENHUBER_HASH = 'cfd58071';
+
+export interface BossFightOptions {
+  seed: number;
+  loadout: Loadout;
+  /** Where the player starts. */
+  player: Vec2;
+  god?: boolean;
+  ticks: number;
+  command: (world: World, tick: number) => Command;
+  /** Called after every step with the tick's drained events. */
+  onEvents?: (events: SimEvent[], world: World) => void;
+}
+
+/** A fight against the boss of `level` alone (every other enemy starts dead); one point of damage activates him first. */
+export function runBossFight(level: LevelSource, o: BossFightOptions): World {
+  const w = createWorld(parseLevel(level), o.seed, o.loadout);
+  for (const e of w.enemies) if (e.kind !== 'boss') e.state = 'dead';
+  w.player.pos = { ...o.player };
+  if (o.god) w.player.god = true;
+  damageEnemy(w, w.enemies.find((e) => e.kind === 'boss')!.id, 1);
+  for (let t = 0; t < o.ticks; t++) {
+    step(w, o.command(w, t));
+    const events = takeEvents(w);
+    o.onEvents?.(events, w);
+  }
+  return w;
+}
+
+/**
+ * 30 s in Ratzenhuber's arena of LEVEL_1: the player walks to and fro, turns to the nearest of the boss and his dogs in
+ * line of sight and shoots at it with the pistol. Health enough to live through it instead of god mode, so the damage
+ * he takes is in the hash too.
+ */
+export function runRatzenhuberFight(onEvents?: BossFightOptions['onEvents']): World {
+  const command = (w: World, t: number): Command => {
+    const { pos, angle } = w.player;
+    const far = (p: Vec2): number => Math.hypot(p.x - pos.x, p.y - pos.y);
+    const target = w.enemies
+      .filter((e) => (e.kind === 'boss' || e.owner !== undefined) && e.state !== 'dead' && lineOfSight(w, pos, e.pos))
+      .sort((a, b) => far(a.pos) - far(b.pos))[0];
+    return {
+      ...IDLE,
+      forward: t % 240 < 60 ? 1 : t % 240 < 120 ? -1 : 0,
+      strafe: t % 180 < 90 ? 1 : -1,
+      turn: target ? normAngle(angleTo(pos, target.pos) - angle) : 0.03,
+      firePressed: target !== undefined && t % 30 === 0,
+    };
+  };
+  const loadout: Loadout = { ...DEFAULT_LOADOUT, health: 10_000, ammo: 99 };
+  return runBossFight(LEVEL_1, { seed: 11, loadout, player: { x: 30.5, y: 8.5 }, ticks: 1800, command, onEvents });
 }
