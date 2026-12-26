@@ -64,6 +64,19 @@ describe('enemy traits (campaign foundation step 1)', () => {
         takesCover: false,
         raisesAlarm: false,
       },
+      officer: {
+        health: 40,
+        speed: 1.6,
+        runSpeed: 2.9,
+        damage: [5, 11],
+        attack: 'pistol',
+        cooldown: [0.8, 1.2],
+        shots: 1,
+        hitBonus: 0.1,
+        ammoDrop: 4,
+        takesCover: true,
+        raisesAlarm: true,
+      },
     });
   });
 
