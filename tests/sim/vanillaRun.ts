@@ -14,10 +14,12 @@ import { DEFAULT_LOADOUT, createWorld, step, takeEvents } from '../../src/sim/wo
  * Re-pinned in AI stage B Task 3 because Ratzenhuber fights on the move and his BossState gains `flankTick`, which
  * hashWorld serializes even while he is inactive (ADR-006); TEST_LEVEL has no boss and keeps its hash; before: level1
  * 'b73b0954'.
+ * Re-pinned after AI stage B because the sim's sin, cos and atan2 now come from src/core/trig.ts, the same on every CPU;
+ * the native ones gave this hash on x64 (CI) and another on arm64; level1 is unchanged; before: test 'e8946a7c'.
  */
 export const GOLDEN_HASH: Record<'level1' | 'test', string> = {
   level1: '9e325ed9',
-  test: 'e8946a7c',
+  test: '568bbcad',
 };
 
 export const VANILLA_TICKS = 3600;
