@@ -11,6 +11,7 @@ import { FlashTracker } from './render/lighting';
 import { MessageTracker } from './render/messages';
 import { drawFrameTime, drawScreen, drawTacticsHeader, type ScreenInfo } from './render/screens';
 import { createFootsteps, createWebAudioSink, routeEvents } from './audio/audioSystem';
+import { createEnemySteps } from './audio/enemySteps';
 import { CAMPAIGN } from './level/levels';
 import { devLevelsFromSearch } from './dev/level';
 import { loadoutFromSearch } from './dev/loadout';
@@ -77,6 +78,7 @@ const input = createInput(canvas);
 const renderer = new CanvasRenderer(canvas);
 const sink = createWebAudioSink();
 const footsteps = createFootsteps();
+const enemySteps = createEnemySteps();
 let flashes = new FlashTracker();
 let hits = new HitConfirm();
 let messages = new MessageTracker();
@@ -167,6 +169,7 @@ function resetLevelState(): void {
   wince = new WinceTracker();
   sink.loop('siren', false);
   footsteps.reset();
+  enemySteps.reset();
   deathAt = null;
   tactics.levelChanged();
   recorder?.endRun('abandoned');
@@ -334,6 +337,7 @@ const loop = createGameLoop({
       const chosen = tacticsLog.track(events);
       recorder?.afterStep(events, world, chosen);
       footsteps.update(world, sink);
+      enemySteps.update(world, sink);
       tactics.afterStep(world);
     }
     if (world.status !== 'playing') leavePlaying(world.status === 'dead' ? 'died' : 'levelComplete');
