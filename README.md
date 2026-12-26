@@ -39,6 +39,7 @@ Dev URLs:
 
 - `?give=all` starts with every weapon and full ammo.
 - `?level=boss` plays the boss arena alone.
+- `?level=2` to `?level=7` plays that campaign level alone, once it exists.
 - `?dev` enables cheats: F1 all weapons, F2 god mode, F3 frame time, F4 tactical AI status (one line: AI status,
   squads in a fight, decisions so far). It also sends tactical AI telemetry to the console below and, with the server
   connected, to its run log.

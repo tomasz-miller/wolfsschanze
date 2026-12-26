@@ -12,8 +12,8 @@ export function devFlags(search: string): { enabled: boolean; sprites: boolean }
 
 /**
  * The store a session saves to and Continue reads from: `mem` (a page-lifetime memory store) when the page runs with a
- * dev loadout (`?give=all`), dev levels (`?level=boss`) or `?dev`, so none of them reaches the real autosave; `real`
- * otherwise.
+ * dev loadout (`?give=all`), dev levels (`?level=boss`, `?level=2` to `7`) or `?dev`, so none of them reaches the real
+ * autosave; `real` otherwise.
  */
 export function sessionStoreFor(
   flags: { loadout: boolean; levels: boolean; dev: boolean },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { devLevelsFromSearch } from '../../src/dev/level';
 import { BOSS_ARENA_LEVEL } from '../../src/level/levels';
+import type { LevelSource } from '../../src/level/types';
 
 describe('devLevelsFromSearch', () => {
   it('?level=boss plays the boss arena alone', () => {
@@ -12,5 +13,39 @@ describe('devLevelsFromSearch', () => {
     expect(devLevelsFromSearch('')).toBeUndefined();
     expect(devLevelsFromSearch('?give=all')).toBeUndefined();
     expect(devLevelsFromSearch('?level=nope')).toBeUndefined();
+  });
+
+  /** Only the ids matter here: `level1` ... `level4`. */
+  const four: LevelSource[] = [1, 2, 3, 4].map((n) => ({ ...BOSS_ARENA_LEVEL, id: `level${n}` }));
+
+  /** The levels for `search` over `levels`, and the warnings given on the way. */
+  function pick(search: string, levels?: readonly LevelSource[]) {
+    const warnings: string[] = [];
+    return { levels: devLevelsFromSearch(search, levels, (msg) => warnings.push(msg)), warnings };
+  }
+
+  it('?level=3 plays that level alone', () => {
+    expect(pick('?level=3', four)).toEqual({ levels: [four[2]], warnings: [] });
+    expect(pick('?dev&give=all&level=2', four)).toEqual({ levels: [four[1]], warnings: [] });
+    // By id, not by position.
+    expect(pick('?level=4', [four[0]!, four[3]!])).toEqual({ levels: [four[3]], warnings: [] });
+  });
+
+  it('?level=5 without a level 5 and ?level=abc warn once and leave the campaign', () => {
+    for (const value of ['5', 'abc', '', '0', '8', '02', '3.0', ' 3', '-2', 'level3']) {
+      const r = pick(`?level=${encodeURIComponent(value)}`, four);
+      expect(r.levels, value).toBeUndefined();
+      expect(r.warnings.length, value).toBe(1);
+      expect(r.warnings[0], value).toContain(JSON.stringify(value));
+    }
+    // The campaign of today has only level 1.
+    expect(pick('?level=2')).toMatchObject({ levels: undefined, warnings: { length: 1 } });
+  });
+
+  it('?level=1 and no parameter: no warning', () => {
+    for (const search of ['?level=1', '', '?dev', '?give=all']) {
+      expect(pick(search, four), search).toEqual({ levels: undefined, warnings: [] });
+    }
+    expect(pick('?level=boss', four)).toEqual({ levels: [BOSS_ARENA_LEVEL], warnings: [] });
   });
 });

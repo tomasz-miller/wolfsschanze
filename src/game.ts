@@ -42,9 +42,9 @@ import { TEXT } from './ui/text';
 const canvas = document.getElementById('game') as HTMLCanvasElement | null;
 if (!canvas) throw new Error('#game canvas not found');
 
-/** `?level=boss` plays the boss arena alone (Task 16); it can be combined with `?give=all`. */
+/** `?level=boss` plays the boss arena alone (Task 16), `?level=2` to `7` one campaign level; both go with `?give=all`. */
 const DEV_LEVELS = devLevelsFromSearch(window.location.search);
-/** Levels in play order: the campaign (level 1, Gatehouse), or the dev level of `?level=boss`. */
+/** Levels in play order: the campaign (level 1, Gatehouse), or the one level of `?level=`. */
 const LEVELS = DEV_LEVELS ?? CAMPAIGN;
 /** `?give=all` starts (and restarts) with every weapon and full ammo. */
 const requested = loadoutFromSearch(window.location.search);
@@ -63,9 +63,9 @@ function resize(): void {
 window.addEventListener('resize', resize);
 resize();
 
-// Options live in the real store, always. A `?give=all`, `?level=boss` or `?dev` session saves to (and Continue reads
-// from) a store that lives as long as the page, so neither a dev loadout nor a dev level reaches the player's autosave,
-// and a dev level never starts from it.
+// Options live in the real store, always. A `?give=all`, `?level=boss`, `?level=2` to `7` or `?dev` session saves to
+// (and Continue reads from) a store that lives as long as the page, so neither a dev loadout nor a dev level reaches the
+// player's autosave, and a dev level never starts from it.
 const store = browserStore();
 const sessionStore = sessionStoreFor(
   { loadout: DEV_LOADOUT !== undefined, levels: DEV_LEVELS !== undefined, dev: DEV },
