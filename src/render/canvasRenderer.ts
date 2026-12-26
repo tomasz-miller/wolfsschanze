@@ -5,8 +5,8 @@ import { buildEnemyArt } from '../art/enemies';
 import { buildItems } from '../art/items';
 import type { ParsedLevel } from '../level/parse';
 import type { World } from '../sim/types';
-import { bakeLighting } from './bake';
 import type { Baked } from './bake';
+import { BakeCache } from './bakeCache';
 import { drawCrosshair } from './crosshair';
 import type { HitMark } from './crosshair';
 import { darkenView, rollView } from './deathCam';
@@ -111,7 +111,7 @@ export class CanvasRenderer implements Renderer {
   private readonly image: ImageData;
   /** The last world frame without its overlay, for the screens drawn over a frozen frame. */
   private readonly frozen: Uint32Array;
-  private bakedFor: { level: ParsedLevel; baked: Baked } | null = null;
+  private readonly bakes = new BakeCache();
   /** Brightness exponent for postProcess (1 = neutral); the Brightness option sets it. */
   gamma = 1;
   /** Draws the crosshair (and its hit confirm) when true; an options toggle sets it later. */
@@ -136,10 +136,12 @@ export class CanvasRenderer implements Renderer {
     this.frozen = new Uint32Array(this.fb.out.length);
   }
 
-  /** Bakes lazily and caches the result per ParsedLevel reference. */
-  private bake(level: ParsedLevel): Baked {
-    if (this.bakedFor?.level !== level) this.bakedFor = { level, baked: bakeLighting(level) };
-    return this.bakedFor.baked;
+  /**
+   * Bakes the lighting of `level` now, so its first world frame does not wait for it (level 1 takes tens of ms). Cheap
+   * once baked; a level never prepared is baked by its first `render`.
+   */
+  prepare(level: ParsedLevel): void {
+    this.bakes.prepare(level);
   }
 
   /**
@@ -161,7 +163,7 @@ export class CanvasRenderer implements Renderer {
     const { fb } = this;
     this.crosshairInput.hit = hit;
     const crosshair = this.crosshair && !death ? this.crosshairInput : undefined;
-    const baked = this.bake(world.level);
+    const baked = this.bakes.get(world.level);
     renderView(fb, world, this.tex, baked, timeSec, dyn, this.gamma, this.art, this.weapon, crosshair, death ?? undefined);
     drawHud(fb, world.player, wince, portraitGaze(timeSec));
     messages?.draw(fb, timeSec);

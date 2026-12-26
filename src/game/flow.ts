@@ -1,4 +1,4 @@
-import type { UiAction } from '../ui/menu';
+import type { UiAction, UiState } from '../ui/menu';
 import type { Screen } from '../ui/screens';
 
 /**
@@ -82,6 +82,15 @@ export function loopChange(prev: Screen, next: Screen): Effect[] {
   if (prev === next) return [];
   if (next === 'playing') return ['resumeLoops'];
   return prev === 'playing' ? ['muteLoops'] : [];
+}
+
+/**
+ * Bake the lighting of the session's level now? From the second frame drawn since the story pages opened (`frames`), so
+ * the browser shows the page before the bake holds up a frame, and already on the first page, because Esc can skip the
+ * rest. Only for a story that leads into play: after the epilogue nothing is played.
+ */
+export function shouldPrepare(ui: UiState, frames: number): boolean {
+  return ui.screen === 'intro' && ui.story.run.then === 'playing' && frames >= 2;
 }
 
 /** The pointer lock was granted on `screen`: play starts with fresh input; a late grant elsewhere is released. */

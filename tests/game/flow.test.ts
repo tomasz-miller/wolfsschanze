@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lockGranted, loopChange, screenChange, type Effect } from '../../src/game/flow';
+import { lockGranted, loopChange, screenChange, shouldPrepare, type Effect } from '../../src/game/flow';
 import { DEFAULT_OPTIONS } from '../../src/game/options';
 import { leavePlay, progress } from '../../src/game/progress';
 import { loadSave } from '../../src/game/save';
@@ -9,6 +9,7 @@ import type { LevelSource } from '../../src/level/types';
 import { memoryStore } from '../../src/platform/storage';
 import { enterScreen, initialUi, layoutItems, uiKey, type UiAction, type UiState } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
+import { EPILOGUE, LEVEL_PAGES, PROLOGUE, type StoryRun } from '../../src/ui/story';
 
 const fx = (prev: Screen, next: Screen, action: UiAction | null = null): Effect[] => screenChange(prev, next, action);
 
@@ -153,6 +154,29 @@ describe('loopChange: the siren sounds only while playing', () => {
         if (p === n || (p !== 'playing' && n !== 'playing')) expect(e, `${p}->${n}`).toEqual([]);
         else expect(e, `${p}->${n}`).toEqual([n === 'playing' ? 'resumeLoops' : 'muteLoops']);
       }
+    }
+  });
+});
+
+describe('shouldPrepare: the lamps are baked while a story page is open', () => {
+  const intoPlay: StoryRun = { pages: [...PROLOGUE, LEVEL_PAGES.level1!], then: 'playing' };
+  const intoTitle: StoryRun = { pages: EPILOGUE, then: 'title' };
+  const on = (screen: Screen, run: StoryRun, page = 0): UiState => ({
+    ...enterScreen(initialUi({ ...DEFAULT_OPTIONS }, false, 0), screen, 0),
+    story: { run, page },
+  });
+
+  it('prepares from the second frame of the first page that leads to play', () => {
+    for (const frames of [2, 3, 500]) expect(shouldPrepare(on('intro', intoPlay), frames), `${frames}`).toBe(true);
+    expect(shouldPrepare(on('intro', intoPlay, 3), 2)).toBe(true);
+    expect(shouldPrepare(on('intro', { pages: [LEVEL_PAGES.level1!], then: 'playing' }), 2)).toBe(true);
+  });
+
+  it('not on the first frame, not for the epilogue, not on other screens', () => {
+    for (const frames of [0, 1]) expect(shouldPrepare(on('intro', intoPlay), frames), `${frames}`).toBe(false);
+    for (const frames of [1, 2, 500]) expect(shouldPrepare(on('intro', intoTitle), frames), `${frames}`).toBe(false);
+    for (const s of ['title', 'playing', 'paused', 'dead', 'summary', 'options'] as const) {
+      expect(shouldPrepare(on(s, intoPlay), 500), s).toBe(false);
     }
   });
 });
