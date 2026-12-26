@@ -1,3 +1,4 @@
+import type { Vec2 } from '../core/math';
 import { doorAt } from '../sim/doors';
 import { flood } from '../sim/flood';
 import { carriesSound } from '../sim/noise';
@@ -17,6 +18,13 @@ const STEPS: Readonly<Record<Enemy['kind'], { id: SfxId; stride: number; gain: n
   boss: { id: 'enemyStep', stride: 0.6, gain: 1.1 },
   dog: { id: 'pawStep', stride: 0.45, gain: 0.5 },
 };
+
+/** False when even the shortest 4-neighbour way between the two tiles is longer than ENEMY_STEP_RANGE. */
+function inRange(a: Vec2, b: Vec2): boolean {
+  const dx = Math.floor(a.x) - Math.floor(b.x);
+  const dy = Math.floor(a.y) - Math.floor(b.y);
+  return Math.abs(dx) + Math.abs(dy) <= ENEMY_STEP_RANGE;
+}
 
 /**
  * True for each enemy the sound over `open` tiles reaches from the player within ENEMY_STEP_RANGE (sound takes the
@@ -55,7 +63,7 @@ export function createEnemySteps(): { update(world: World, sink: AudioSink): voi
         const last = strides.get(e);
         if (n === last) continue;
         strides.set(e, n);
-        if (last === undefined || n < last) continue;
+        if (last === undefined || n < last || !inRange(pos, e.pos)) continue;
         let muffle = 1;
         clear ??= heardOver(world, (x, y) => carriesSound(world, x, y));
         if (!clear(e)) {

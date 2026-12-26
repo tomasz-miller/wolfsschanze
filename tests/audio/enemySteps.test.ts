@@ -1,12 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AudioSink, SfxId } from '../../src/audio/audioSystem';
 import { DOOR_MUFFLE, ENEMY_STEP_RANGE, createEnemySteps } from '../../src/audio/enemySteps';
 import { RECIPES } from '../../src/audio/sfx';
 import { parseLevel } from '../../src/level/parse';
 import type { EnemyKind, LevelObject } from '../../src/level/types';
+import { flood } from '../../src/sim/flood';
 import { hashWorld } from '../../src/sim/hash';
+import { DOOR_PASSABLE_OPEN } from '../../src/sim/tuning';
 import type { Enemy, World } from '../../src/sim/types';
 import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../src/sim/world';
+
+// The real flood, counted.
+vi.mock('../../src/sim/flood', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/sim/flood')>();
+  return { ...real, flood: vi.fn(real.flood) };
+});
+const floodMock = vi.mocked(flood);
 
 interface Played {
   id: SfxId;
@@ -37,6 +46,8 @@ const WALLED = ['#############', '#.....#.....#', '#.....#.....#', '#.....#.....
 const LONG = ['######################', '#....................#', '######################'];
 /** (1,1) and (1,3) are 2 tiles apart in a straight line, 14 steps along the corridor. */
 const U_TURN = ['#########', '#.......#', '#######.#', '#.......#', '#########'];
+/** The same shape, short: (1,1) and (1,3) are 2 tiles apart, 6 steps round the corner. */
+const CORNER = ['#####', '#...#', '###.#', '#...#', '#####'];
 
 const enemy = (kind: EnemyKind, x: number, y: number): LevelObject => ({ type: 'enemy', kind, x, y, facing: 'E' });
 
@@ -187,6 +198,21 @@ describe('enemy footsteps', () => {
     expect(gain()).toBeCloseTo(clear * DOOR_MUFFLE, 6);
   });
 
+  it('an opening door muffles until it is passable', () => {
+    const w = mk(ROOMS, [enemy('guard', 8.5, 2.5)]);
+    const d = w.doors[0]!;
+    d.state = 'opening';
+    for (const [open, factor] of [[0, DOOR_MUFFLE], [DOOR_PASSABLE_OPEN - 0.01, DOOR_MUFFLE], [DOOR_PASSABLE_OPEN, 1]] as const) {
+      d.open = open;
+      expect(walkOn(w, w.enemies[0]!).map((p) => p.gain), `open ${open}`).toEqual([expect.closeTo(0.8 * gainAt(7) * factor, 6)]);
+    }
+  });
+
+  it('round a corner the gain falls with the straight distance, not with the way', () => {
+    const w = mk(CORNER, [enemy('guard', 1.5, 3.5)], { x: 1, y: 1 });
+    expect(walkOn(w, w.enemies[0]!).map((p) => p.gain)).toEqual([expect.closeTo(0.8 * gainAt(2), 6)]);
+  });
+
   it('two closed doors muffle once, and only the enemy behind them', () => {
     const w = mk(TWO_DOORS, [enemy('guard', 8.5, 1.5), enemy('guard', 2.5, 1.5)], { x: 1, y: 1 });
     const steps = createEnemySteps();
@@ -219,6 +245,50 @@ describe('enemy footsteps', () => {
     // Counted along the way the sound takes, not in a straight line.
     const round = mk(U_TURN, [enemy('guard', 1.5, 3.5)], { x: 1, y: 1 });
     expect(walkOn(round, round.enemies[0]!)).toEqual([]);
+  });
+
+  it('floods only when it must: never without a step, once for an open way, twice for a shut one', () => {
+    const w = mk(ROOMS, [enemy('guard', 4.5, 2.5), enemy('guard', 8.5, 2.5)]);
+    const [near, behind] = w.enemies as [Enemy, Enemy];
+    const steps = createEnemySteps();
+    /** Floods of one update after `who` walked a stride each. */
+    const floods = (...who: Enemy[]): number => {
+      for (const e of who) e.walk += 0.56;
+      floodMock.mockClear();
+      steps.update(w, fakeSink());
+      return floodMock.mock.calls.length;
+    };
+    expect(floods()).toBe(0);
+    expect(floods()).toBe(0);
+    expect(floods(near)).toBe(1);
+    expect(floods(behind)).toBe(2);
+    expect(floods(near, behind)).toBe(2);
+  });
+
+  it('no flood for a step too far away to be reached, and it is not owed later', () => {
+    // 13 tiles along the corridor, and 7 + 6 across a hall.
+    const wide = ['##########', ...Array.from({ length: 8 }, () => '#........#'), '##########'];
+    for (const [grid, x, y] of [[LONG, 14.5, 1.5], [wide, 8.5, 7.5]] as const) {
+      const w = mk(grid, [enemy('guard', x, y)], { x: 1, y: 1 });
+      const e = w.enemies[0]!;
+      const steps = createEnemySteps();
+      const sink = fakeSink();
+      // Met one tile nearer, in range, so a stride that went unremembered would sound on his return.
+      e.pos.x -= 1;
+      steps.update(w, sink);
+      e.pos.x += 1;
+      e.walk += 0.6;
+      floodMock.mockClear();
+      steps.update(w, sink);
+      expect(floodMock).not.toHaveBeenCalled();
+      e.pos.x -= 1;
+      steps.update(w, sink);
+      expect(sink.plays).toEqual([]);
+      e.walk += 0.6;
+      steps.update(w, sink);
+      expect(sink.plays).toHaveLength(1);
+      expect(floodMock).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('after reset no step is owed', () => {
@@ -257,6 +327,8 @@ describe('enemy footsteps', () => {
 });
 
 describe('enemy step recipes', () => {
+  afterEach(() => void vi.restoreAllMocks());
+
   /** Records every oscillator's type and every value put on an oscillator's or a filter's frequency. */
   function record(id: SfxId): { types: string[]; freqs: number[][]; stops: number[] } {
     const types: string[] = [];
@@ -307,6 +379,13 @@ describe('enemy step recipes', () => {
       expect(r.freqs.length).toBeGreaterThan(0);
       for (const f of r.freqs) expect(f).toHaveLength(1);
       expect(Math.max(...r.stops)).toBeLessThan(0.2);
+    }
+  });
+
+  it.each(['enemyStep', 'pawStep'] as const)('%s has no frequency below 150 Hz, at either end of its jitter', (id) => {
+    for (const random of [0, 0.5, 1 - 2 ** -53]) {
+      vi.spyOn(Math, 'random').mockReturnValue(random);
+      expect(Math.min(...record(id).freqs.flat()), `random ${random}`).toBeGreaterThanOrEqual(150);
     }
   });
 
