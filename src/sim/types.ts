@@ -246,7 +246,7 @@ export interface BossState {
   goal?: Vec2;
   /** World tick at which he started to aim his next shot; unset (never `undefined`-valued) when he is not aiming. */
   aimTick?: number;
-  /** Set (never `undefined`-valued) while his last plan has him run (BOSS_RUN_SPEED); unset, he walks. */
+  /** Set (never `undefined`-valued) while his last plan has him run (`runSpeed` of his bossTraits); unset, he walks. */
   run?: true;
   /**
    * Centre of the tile he hides on or runs to in the `hide` phase (bossMove.ts, AI stage B Task 5); unset (never

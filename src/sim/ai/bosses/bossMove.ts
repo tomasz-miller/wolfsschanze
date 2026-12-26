@@ -255,11 +255,11 @@ export function bossPhase(world: World, b: Enemy, s: BossState): void {
 
 /**
  * Where the active boss goes and how (AI stage B Task 5); ratzenhuber.ts asks at most every REPATH_INTERVAL, and at
- * once when a phase ends (bossPhase). `stealth` true: he runs (BOSS_RUN_SPEED) along the route that keeps out of the
- * player's sight, over tiles BOSS_RANGE[0] or more from him (keepsOff), so the goals below are picked, and kept, only
- * among tiles he has such a route to (rule 5 is the exception); false: he walks the shortest way, as before Task 5. A
- * goal equal to his own position means he stands. He always knows where the player is and which way he looks; no rng
- * value is drawn.
+ * once when a phase ends (bossPhase). `stealth` true: he runs (`runSpeed` of his bossTraits) along the route that
+ * keeps out of the player's sight, over tiles BOSS_RANGE[0] or more from him (keepsOff), so the goals below are
+ * picked, and kept, only among tiles he has such a route to (rule 5 is the exception); false: he walks the shortest
+ * way, as before Task 5. A goal equal to his own position means he stands. He always knows where the player is and
+ * which way he looks; no rng value is drawn.
  * 1. On a strike: he runs to `s.goal`, the band tile behind the player (strikeGoal). The goal is kept while he may
  *    fight from it (fightTile) and has a route to it that keeps BOSS_RANGE[0] (arenaField), so a player who turns on
  *    the spot does not send him elsewhere; one that no longer qualifies, or that he has reached, is replaced by a new
