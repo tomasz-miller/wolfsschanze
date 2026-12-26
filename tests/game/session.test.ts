@@ -118,7 +118,6 @@ describe('session', () => {
   it('next level saves', () => {
     const store = memoryStore();
     const s = createSession(LEVELS, store, null, 1);
-    const first = s.world.level;
     step(s.world, IDLE); // brass key
     const p = s.world.player;
     p.health = 64;
@@ -143,38 +142,32 @@ describe('session', () => {
     s.restartLevel();
     expect(loadoutOf(s)).toEqual(carried);
     expect(s.levelIndex).toBe(1);
-
-    // Coming back round reuses each level's parsed data (bake cache).
-    s.nextLevel();
-    expect(s.world.level).toBe(first);
   });
 
-  it('past the last level a new episode starts and the save is cleared', () => {
+  it('finishing the last level clears the save and starts nothing', () => {
     const store = memoryStore();
     const s = createSession(LEVELS, store, null, 1);
     s.nextLevel();
-    s.world.player.ammo = 3;
-    s.world.player.weapons.push('hmg');
+    s.world.status = 'complete';
+    const last = s.world;
     s.nextLevel();
-    expect(s.levelIndex).toBe(0);
-    expect(s.world.level.source).toBe(LEVEL_A);
-    expect(s.startLoadout).toEqual(DEFAULT_LOADOUT);
-    expect(loadoutOf(s)).toEqual(DEFAULT_LOADOUT);
     expect(loadSave(store, LEVELS.length)).toBeNull();
-    // A restart of the new episode's first level does not bring the save back.
+    expect(s.world).toBe(last);
+    expect(s.world.status).toBe('complete');
+    expect(s.levelIndex).toBe(1);
+    // A restart does not bring the save back.
     s.restartLevel();
     expect(loadSave(store, LEVELS.length)).toBeNull();
   });
 
-  it('a single-level campaign wraps onto itself (M1)', () => {
+  it('a single-level campaign ends after its level', () => {
     const store = memoryStore();
     writeSave(store, { version: 1, levelIndex: 0, loadout: GIVE });
     const s = createSession([LEVEL_A], store, loadSave(store, 1), 1);
-    const level = s.world.level;
+    const only = s.world;
     s.nextLevel();
     expect(s.levelIndex).toBe(0);
-    expect(s.world.level).toBe(level);
-    expect(loadoutOf(s)).toEqual(DEFAULT_LOADOUT);
+    expect(s.world).toBe(only);
     expect(loadSave(store, 1)).toBeNull();
   });
 
@@ -183,10 +176,8 @@ describe('session', () => {
     expect(loadoutOf(s)).toEqual(GIVE);
     s.world.player.ammo = 1;
     s.nextLevel();
-    expect(loadoutOf(s).ammo).toBe(1);
+    expect(loadoutOf(s).ammo).toBe(16); // raised to the floor (CARRY_MIN)
     s.restartLevel();
-    expect(loadoutOf(s)).toEqual(GIVE);
-    s.nextLevel(); // new episode
     expect(loadoutOf(s)).toEqual(GIVE);
   });
 
