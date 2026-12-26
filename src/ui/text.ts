@@ -1,4 +1,7 @@
-/** All UI and in-game text. English only; the hero's name "Dąb" is the one non-ASCII character. */
+/**
+ * All UI and in-game text but the story pages (`ui/story.ts`). English only; the hero's name "Dąb" is the one non-ASCII
+ * character.
+ */
 export const TEXT = {
   title: 'WOLFSSCHANZE',
   newGame: 'New Game',
