@@ -171,7 +171,7 @@ function feasibleFor(world: World, living: readonly Enemy[], unlockedDoors: numb
  * sim never draws, an order that would silently do nothing. hold, push, flank and fallBack always. ambush only with an
  * unlocked door (lock 'none', as ambushSpot) among the squad's `doorsWithin8` doors. raiseAlarm only as the sim would
  * let a member run: the alarm is off, no enemy holds the runner slot (runnerActive in sim/ai/fsm.ts) and a living
- * guard or soldier of the squad (dogs never run for it) has an alarmRoute (sim/alarm.ts: an 8-direction path of at most
+ * member that `raisesAlarm` (never a dog) has an alarmRoute (sim/alarm.ts: an 8-direction path of at most
  * ALARM_SWITCH_MAX_PATH to a switch's front tile). Pure: reads the world, changes nothing, draws no rng.
  */
 export function feasibleOrders(world: World, squad: number): OrderId[] {

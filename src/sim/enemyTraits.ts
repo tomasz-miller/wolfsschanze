@@ -7,6 +7,7 @@ import {
   ENEMY_RUN_SPEED,
   ENEMY_SPEED,
   GUARD_COOLDOWN,
+  OFFICER,
   SOLDIER_BURST,
 } from './tuning';
 import type { Enemy } from './types';
@@ -16,6 +17,7 @@ import type { Enemy } from './types';
  * tuning.ts. Import nothing but tuning and types here: sim, tactics and audio all read this module.
  */
 export interface EnemyTraits {
+  /** Full health, which it spawns with. */
   health: number;
   /** Walking speed in tiles per second. */
   speed: number;
@@ -28,7 +30,7 @@ export interface EnemyTraits {
   cooldown: number | readonly [number, number];
   /** Shots per attack. */
   shots: number;
-  /** Added to the hit chance of a shot. Not read yet. */
+  /** Added to the hit chance of a shot, before the clamp (hitChance in sim/ai/combat.ts). */
   hitBonus: number;
   /** Rounds in the ammo pickup it leaves when it dies; 0 leaves none. */
   ammoDrop: number;
@@ -76,6 +78,14 @@ export const ENEMY_TRAITS: Readonly<Record<EnemyKind, EnemyTraits>> = {
     ammoDrop: 0,
     takesCover: false,
     raisesAlarm: false,
+  },
+  officer: {
+    ...OFFICER,
+    attack: 'pistol',
+    shots: 1,
+    ammoDrop: ENEMY_AMMO_DROP,
+    takesCover: true,
+    raisesAlarm: true,
   },
 };
 

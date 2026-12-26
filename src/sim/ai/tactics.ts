@@ -92,7 +92,7 @@ export function expireOrder(world: World, e: Enemy): void {
 }
 
 /**
- * Distance at which a chasing guard or soldier holds (Task 3a): `push` scales CHASE_HOLD_DIST by
+ * Distance at which a chasing enemy other than a dog holds (Task 3a): `push` scales CHASE_HOLD_DIST by
  * AGGR_HOLD[aggression], `fallBack` holds at the cautious distance. No order, `raiseAlarm` (until it is resolved),
  * `flank` and `ambush` keep CHASE_HOLD_DIST (Task 3b: they walk to their target before the hold check).
  */

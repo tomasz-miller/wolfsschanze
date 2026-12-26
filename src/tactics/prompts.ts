@@ -1,7 +1,8 @@
 import { ORDER_IDS } from '../sim/ai/tactics';
+import { traitsOf } from '../sim/enemyTraits';
 import { ENEMY_HEALTH } from '../sim/tuning';
 import type { OrderId } from '../sim/types';
-import type { DecisionQuestion, SquadState } from './state';
+import type { DecisionQuestion, MemberState, SquadState } from './state';
 
 /**
  * One version of the text the decision model reads (AI-PROMPT): the situation summary and the two questions. The state
@@ -86,7 +87,8 @@ const V2: PromptVersion = {
   id: 'v2',
   situation(s, total) {
     if (s.members.length === 0) return 'No member alive.';
-    const health = s.members.map((m) => `${m.kind} ${Math.round((100 * m.health) / ENEMY_HEALTH[m.kind])}% health`);
+    const full = (kind: MemberState['kind']): number => traitsOf(kind)?.health ?? ENEMY_HEALTH.boss;
+    const health = s.members.map((m) => `${m.kind} ${Math.round((100 * m.health) / full(m.kind))}% health`);
     const sentences = [`${s.members.length} of ${total} alive: ${health.join(', ')}.`];
     const lastSeen = nearest(s.members.map((m) => m.distanceToLastSeen));
     if (s.playerSeenAt) {

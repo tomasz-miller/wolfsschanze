@@ -178,7 +178,7 @@ function noteMove(e: Enemy, from: Vec2): void {
 
 /**
  * Movement speed of `e` in tiles per second: a kind with a `runSpeed` runs in chase, while running for the alarm and
- * under any squad order; everything else, dogs and the boss included, walks at ENEMY_SPEED.
+ * under any squad order; everything else, dogs included, walks at its `speed`, the boss at ENEMY_SPEED.boss.
  */
 export function enemySpeed(e: Enemy): number {
   const traits = traitsOf(e.kind);
@@ -485,7 +485,7 @@ function chase(world: World, e: Enemy): void {
   const sees = pack || canSee(world, e);
   if (sees) {
     e.lastSeen = { x: p.x, y: p.y };
-    // A guard or soldier with its cooldown ready and the player in range stops to shoot (R12b).
+    // An enemy with a gun, its cooldown ready and the player in range stops to shoot (R12b).
     if (tryStartAttack(world, e)) return;
     // An ambush is over once the player is in sight (R6); the chase goes on as vanilla.
     if (e.order?.kind === 'ambush') delete e.order;
@@ -500,7 +500,7 @@ function chase(world: World, e: Enemy): void {
   // already uses the distance that applies now.
   if (walksToTarget(e.order) && !(e.kind === 'dog' && canBite(world, e)) && goToTarget(world, e)) return;
 
-  // A guard or soldier between shots fights from cover (AI stage B) instead of holding in the open.
+  // An enemy that takes cover fights from it between shots (AI stage B) instead of holding in the open.
   if (fightFromCover(world, e, sees)) return;
 
   // A dog closes in to bite range (R12c); the others hold at CHASE_HOLD_DIST, or where their squad order says.
@@ -1124,7 +1124,7 @@ export function updateEnemies(world: World): void {
     }
     if (e.state === before) e.stateTime += DT;
   }
-  // A squad order to raise the alarm (Task 3a) sends a chasing or searching guard or soldier that could run for it
+  // A squad order to raise the alarm (Task 3a) sends a chasing or searching enemy that could run for it
   // into the same competition, so there is still at most one runner. Losers keep their state; every holder's order
   // ends here (the runner's with runToAlarm), also when nobody can run (the alarm is on, someone runs, no switch near).
   const raisers = raiseAlarmHolders(world);

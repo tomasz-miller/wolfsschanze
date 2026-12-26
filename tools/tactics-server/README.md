@@ -106,8 +106,8 @@ once. A file given twice (same real path) is read once. It prints:
   ticks/s), the share of them that died and the player deaths its squads caused; with exactly two versions, the
   difference of the means with its interval; the player deaths no version got (runs that died minus the attributed
   ones, never below 0). Every version with n < 10 gets a `WARNING` line;
-- runs by level: the number of runs, the mean player damage per run by enemy kind (guard, soldier, dog, boss; over
-  the runs that carry `damageByKind`, a kind a run lacks counts 0) and the mean boss fight in seconds from his
+- runs by level: the number of runs, the mean player damage per run by enemy kind (guard, soldier, dog, officer, boss;
+  over the runs that carry `damageByKind`, a kind a run lacks counts 0) and the mean boss fight in seconds from his
   activation (over the runs that have `bossFightTicks`). Run records from before these fields still count as runs;
 - counts of skipped malformed lines, decisions without an outcome (the page closed before its window ended, or the
   outcome was not logged) and outcomes without a decision.

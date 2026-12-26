@@ -1,4 +1,5 @@
 import type { Vec2 } from '../core/math';
+import { traitsOf } from './enemyTraits';
 import { ENEMY_HEALTH } from './tuning';
 import type { Enemy } from './types';
 
@@ -20,7 +21,7 @@ export function newEnemy(
     kind,
     pos: { x, y },
     angle,
-    health: ENEMY_HEALTH[kind],
+    health: traitsOf(kind)?.health ?? ENEMY_HEALTH.boss,
     state,
     stateTime: 0,
     patrol,

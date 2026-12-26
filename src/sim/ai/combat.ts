@@ -20,10 +20,10 @@ const TIME_EPS = 1e-9;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-/** Chance that an enemy shot from `dist` tiles hits the player (R12b). */
-export function hitChance(dist: number, playerMoving: boolean): number {
+/** Chance that an enemy shot from `dist` tiles hits the player (R12b); `bonus` (a kind's `hitBonus`) comes before the clamp. */
+export function hitChance(dist: number, playerMoving: boolean, bonus = 0): number {
   const c = HIT_CHANCE;
-  return clamp(c.base - dist * c.perTile - (playerMoving ? c.moving : 0), c.min, c.max);
+  return clamp(c.base - dist * c.perTile - (playerMoving ? c.moving : 0) + bonus, c.min, c.max);
 }
 
 /** Integer damage from an inclusive [min, max] range, drawn with the world rng. */
@@ -107,7 +107,8 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
 
 /**
  * One attack of `e` on the player, with no range or sight checks (the callers make them). An enemy with a gun fires
- * one shot (a `shot` event, then a hit roll with hitChance); a bite always hits. Weapon and damage per ENEMY_TRAITS.
+ * one shot (a `shot` event, then a hit roll with hitChance); a bite always hits. Weapon, damage and hit bonus per
+ * ENEMY_TRAITS.
  * The boss fires his pistol like a guard, with BOSS_PISTOL damage (R16b). A hit names `e` as its `by`.
  * Either way `lastShotTick` records the tick for the renderer's fire frame.
  */
@@ -116,8 +117,8 @@ export function enemyAttack(world: World, e: Enemy): void {
   if (world.status !== 'playing') return;
   const p = world.player;
   e.lastShotTick = world.tick;
-  // The boss has no traits: his pistol and its damage are BOSS_PISTOL.
-  const { attack, damage } = traitsOf(e.kind) ?? { attack: 'pistol', damage: BOSS_PISTOL.dmg };
+  // The boss has no traits: his pistol and its damage are BOSS_PISTOL, with no hit bonus.
+  const { attack, damage, hitBonus } = traitsOf(e.kind) ?? { attack: 'pistol', damage: BOSS_PISTOL.dmg, hitBonus: 0 };
   if (attack === 'bite') {
     damagePlayer(world, rollDamage(world, damage), e.id);
     return;
@@ -129,7 +130,7 @@ export function enemyAttack(world: World, e: Enemy): void {
     pos: { x: e.pos.x, y: e.pos.y },
   });
   const d = Math.hypot(p.pos.x - e.pos.x, p.pos.y - e.pos.y);
-  if (world.rng.next() < hitChance(d, p.moved)) damagePlayer(world, rollDamage(world, damage), e.id);
+  if (world.rng.next() < hitChance(d, p.moved, hitBonus)) damagePlayer(world, rollDamage(world, damage), e.id);
 }
 
 /** True if the enemy's attack cooldown has run out. */

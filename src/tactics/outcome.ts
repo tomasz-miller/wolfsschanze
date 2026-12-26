@@ -2,7 +2,8 @@ import { DT } from '../core/fixedStep';
 import type { EnemyKind } from '../level/types';
 import { FIGHTING_STATES } from '../sim/ai/state';
 import { squadOf } from '../sim/ai/tactics';
-import { ENEMY_HEALTH, ORDER_TTL } from '../sim/tuning';
+import { ENEMY_TRAITS } from '../sim/enemyTraits';
+import { ORDER_TTL } from '../sim/tuning';
 import type { Enemy, OrderId, SimEvent, World } from '../sim/types';
 import type { DecisionLogEntry } from './log';
 import { DEFAULT_PROMPT_ID } from './prompts';
@@ -146,7 +147,7 @@ export class OutcomeTracker {
     for (const e of world.enemies) {
       if (!inSquads(e) || squadOf(world, e) !== entry.squad) continue;
       const alive = e.state !== 'dead';
-      const max = ENEMY_HEALTH[e.kind as EnemyKind];
+      const max = ENEMY_TRAITS[e.kind as EnemyKind].health;
       members.set(e.id, { remaining: Math.max(0, e.health), max, counted: alive, dead: !alive });
     }
     this.windows.set(entry.squad, {
@@ -251,7 +252,7 @@ export class OutcomeTracker {
    * First track after open: the batch the order was drawn in. Hits on a member in it happened after the draw, so its
    * health at the draw is its health before that step: the `lastHealth` snapshot of the previous track(). Without one
    * (the first step of a level) it is rebuilt as its health after the step plus their damage, at most its kind's
-   * ENEMY_HEALTH, which can over-count the overkill of a killing hit on an already wounded member. The batch's hits
+   * full health, which can over-count the overkill of a killing hit on an already wounded member. The batch's hits
    * are then capped against that health in track() like any other. A member that died in the batch was alive at the
    * draw.
    */

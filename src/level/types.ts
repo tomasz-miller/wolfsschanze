@@ -22,7 +22,7 @@ export type WallTex =
   | 'alarmSwitch';
 
 export type Facing = 'N' | 'E' | 'S' | 'W';
-export type EnemyKind = 'guard' | 'soldier' | 'dog';
+export type EnemyKind = 'guard' | 'soldier' | 'dog' | 'officer';
 export type PickupKind = 'medkit' | 'ration' | 'ammo' | 'lmg' | 'hmg' | 'brassKey' | 'ironKey';
 export type DecorSprite = 'table' | 'barrel' | 'locker' | 'bunk';
 

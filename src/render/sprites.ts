@@ -38,6 +38,8 @@ export interface SpriteArt {
   guard: SpriteSet;
   soldier?: SpriteSet;
   dog?: SpriteSet;
+  /** Not drawn yet: the officer uses the guard set until he has his own. */
+  officer?: SpriteSet;
   boss?: SpriteSet;
   /** Pickup sprites; without them no pickup is drawn. */
   items?: ItemArt;
@@ -57,6 +59,7 @@ export const ENEMY_SCALE: Readonly<Record<Enemy['kind'], number>> = {
   guard: GUARD_SCALE,
   soldier: 0.9,
   dog: 0.45,
+  officer: 0.9,
   boss: 0.98,
 };
 

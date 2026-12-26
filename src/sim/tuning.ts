@@ -47,7 +47,8 @@ export const LAMP_HIT_RADIUS = 0.08;
 export const ENEMY_SPEED = { guard: 1.6, soldier: 1.6, boss: 1.4, dog: 4.5 } as const;
 /**
  * Run speed in tiles per second of a guard or soldier in chase, running for the alarm or under a squad order (AI stage
- * A Task 2, ADR-006); see enemySpeed in sim/ai/fsm.ts. Dogs and the boss have no run speed.
+ * A Task 2, ADR-006); see enemySpeed in sim/ai/fsm.ts. The officer's is in OFFICER; dogs have none, and the boss runs
+ * by his own rules (BOSS_RUN_SPEED).
  */
 export const ENEMY_RUN_SPEED = { guard: 2.6, soldier: 2.6 } as const;
 /** Half-width of the enemy view cone: 60 degrees, stored in radians. */
@@ -81,7 +82,7 @@ export const GIVE_WAY_TIME = 0.5;
  */
 export const RETURN_MAX_GIVE_WAYS = 2;
 
-/** Guards and soldiers in chase open fire on a player they see within this many tiles (R12b). */
+/** An enemy with a gun in chase opens fire on a player it sees within this many tiles (R12b). */
 export const ENEMY_ATTACK_RANGE = 10;
 /** Seconds an enemy stands still facing the player before its first shot of an attack. */
 export const AIM_TIME = 0.3;
@@ -92,7 +93,8 @@ export const SOLDIER_BURST = { shots: 3, gap: 0.12, every: 1.8 } as const;
 /** Damage one enemy shot or bite does to the player, inclusive [min, max]. */
 export const ENEMY_DAMAGE = { guard: [4, 10], soldier: [3, 8], dog: [5, 9] } as const;
 /**
- * Enemy hit chance: clamp(base - perTile * distance - (player moved this tick ? moving : 0), min, max).
+ * Enemy hit chance: clamp(base - perTile * distance - (player moved this tick ? moving : 0) + hitBonus, min, max), with
+ * the `hitBonus` of the kind (sim/enemyTraits.ts).
  */
 export const HIT_CHANCE = { base: 0.85, perTile: 0.04, moving: 0.15, min: 0.15, max: 0.85 } as const;
 /** A dog stops and bites within this many tiles of the player. */
@@ -102,8 +104,21 @@ export const DOG_BITE_COOLDOWN = 0.8;
 /** Chance that non-lethal damage puts an enemy in pain, and how many seconds the pain lasts. */
 export const PAIN_CHANCE = 0.5;
 export const PAIN_TIME = 0.25;
-/** Rounds in the ammo pickup a dead guard or soldier drops (Task 14 hands them out). */
+/** Rounds in the ammo pickup a dead guard, soldier or officer drops (Task 14 hands them out). */
 export const ENEMY_AMMO_DROP = 4;
+/**
+ * The officer (campaign foundation step 2): a guard with a faster run and a surer pistol. `speed` and `runSpeed` in
+ * tiles per second, `damage` inclusive [min, max], `cooldown` seconds between the starts of two attacks, drawn from
+ * [min, max), `hitBonus` added to the hit chance before its clamp. His row in sim/enemyTraits.ts reads them.
+ */
+export const OFFICER = {
+  health: 40,
+  speed: 1.6,
+  runSpeed: 2.9,
+  damage: [5, 11],
+  cooldown: [0.8, 1.2],
+  hitBonus: 0.1,
+} as const;
 
 /** Ratzenhuber's pistol (Task 16): seconds between the starts of two attacks, damage per hit inclusive [min, max]. */
 export const BOSS_PISTOL = { cooldown: 0.6, dmg: [6, 12] } as const;
@@ -190,7 +205,7 @@ export const STEP_NOISE_DIST = 3;
  * as shots (AI stage A Task 4); one that sees the door's centre notices it at any distance it can see.
  */
 export const DOOR_NOISE_DIST = 6;
-/** An alerted guard or soldier runs for an alarm switch only if the tile in front of it is at most this far (R13c). */
+/** An alerted enemy that `raisesAlarm` runs for a switch only if the tile in front of it is at most this far (R13c). */
 export const ALARM_SWITCH_MAX_PATH = 12;
 /**
  * A runner works the switch within ALARM_TOUCH_REACH of its face, or within this many tiles while another actor
