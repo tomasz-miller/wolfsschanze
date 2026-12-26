@@ -152,6 +152,7 @@ const PI_TAIL = 1.2246467991473531772e-16;
 
 /** Angle of the vector (x, y), in [-PI, PI], with the signed zeros of Math.atan2. */
 export function atan2(y: number, x: number): number {
+  if (Number.isNaN(x) || Number.isNaN(y)) return NaN;
   const left = x < 0 || Object.is(x, -0);
   const negative = y < 0 || Object.is(y, -0);
   let a: number;

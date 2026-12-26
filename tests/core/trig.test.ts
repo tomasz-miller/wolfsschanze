@@ -28,6 +28,7 @@ describe('trig', () => {
   });
 
   it('passes NaN on', () => {
-    expect([sin(NaN), cos(NaN), atan2(NaN, 1), atan2(1, NaN)]).toEqual([NaN, NaN, NaN, NaN]);
+    expect([sin(NaN), cos(NaN)]).toEqual([NaN, NaN]);
+    for (const v of [0, 1]) expect([atan2(NaN, v), atan2(v, NaN)]).toEqual([NaN, NaN]);
   });
 });

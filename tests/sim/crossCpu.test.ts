@@ -57,7 +57,8 @@ describe('the sim plays the same on every CPU', () => {
     expect(bossFightHash()).toBe(plain);
   });
 
-  it('no file in src/sim, src/level or src/core calls a native function whose last bits are up to the engine', async () => {
+  // Math.hypot is a known exception: the same on every CPU in V8, but Firefox rounds it differently.
+  it('no file in src/sim, src/level or src/core calls native trigonometry, exp, log or pow', async () => {
     const fs = (await import(/* @vite-ignore */ NODE_FS)) as Fs;
     const offenders: string[] = [];
     let files = 0;
