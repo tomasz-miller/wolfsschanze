@@ -1,5 +1,6 @@
 import type { Vec2 } from '../../src/core/math';
 import type { ParsedLevel } from '../../src/level/parse';
+import type { PickupKind } from '../../src/level/types';
 import { isDecorOnlyTile } from '../../src/sim/ai/pathfind';
 import { BOSS_TRAITS } from '../../src/sim/bossTraits';
 import { ENEMY_TRAITS } from '../../src/sim/enemyTraits';
@@ -44,6 +45,9 @@ const BUDGET = { start: 10, accuracy: 0.65 } as const;
 const SHOT_DIST = 4;
 
 const SIDES = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
+
+/** Every set of keys the player can hold. */
+const KEY_SETS: readonly (readonly PickupKind[])[] = [[], ['brassKey'], ['ironKey'], ['brassKey', 'ironKey']];
 
 const at = (p: Vec2): string => `(${p.x},${p.y})`;
 const worldOf = (l: ParsedLevel): World => createWorld(l, 1, DEFAULT_LOADOUT);
@@ -105,25 +109,31 @@ export function loneEnemies(l: ParsedLevel): string[] {
 
 /**
  * The tiles the player can get to in the end: pushwalls are open, the tile `shut` is not, a locked door opens once its
- * key can be reached, a tile with solid decor is blocked, as in validateLevel.
+ * key can be reached, a tile with solid decor is blocked, as in validateLevel. He holds the keys `held` from the start
+ * and picks up only those in `takes`.
  */
-function playerReach(world: World, start: Vec2, shut?: Vec2): (p: Vec2) => boolean {
+function playerReach(
+  world: World,
+  start: Vec2,
+  shut?: Vec2,
+  held: readonly PickupKind[] = [],
+  takes: readonly PickupKind[] = ['brassKey', 'ironKey'],
+): (p: Vec2) => boolean {
   const { grid } = world;
-  const keys = { brass: false, iron: false };
+  const keys = new Set(held);
   for (;;) {
     const steps = flood(world, start, Infinity, (x, y) => {
       if (x === shut?.x && y === shut.y) return false;
       const t = grid.tile(x, y);
       if (t === 'empty') return !isDecorOnlyTile(world, x, y);
-      return t === 'door' || t === 'pushwall' || (t === 'brassDoor' && keys.brass) || (t === 'ironDoor' && keys.iron);
+      if (t === 'brassDoor') return keys.has('brassKey');
+      if (t === 'ironDoor') return keys.has('ironKey');
+      return t === 'door' || t === 'pushwall';
     });
     const reached = (p: Vec2): boolean => (steps[Math.floor(p.y) * grid.width + Math.floor(p.x)] ?? -1) >= 0;
-    const got = (kind: string): boolean => world.pickups.some((o) => o.kind === kind && reached(o.pos));
-    const brass = got('brassKey');
-    const iron = got('ironKey');
-    if (brass === keys.brass && iron === keys.iron) return reached;
-    keys.brass = brass;
-    keys.iron = iron;
+    const found = world.pickups.filter((o) => takes.includes(o.kind) && !keys.has(o.kind) && reached(o.pos));
+    if (found.length === 0) return reached;
+    for (const o of found) keys.add(o.kind);
   }
 }
 
@@ -179,8 +189,8 @@ export function shortPushwalls(l: ParsedLevel): string[] {
 /**
  * Pickups the player can never get to, a key behind its own door included; pushwalls count as a way through. Then those
  * he loses by a push: the block stays on the tile it comes to rest on, and what he cannot get to from where he pushed
- * is cut off. Nothing counts as taken before the push, keys included. One wall at a time; a push with too little room
- * is left to shortPushwalls.
+ * is cut off. Nothing counts as taken before the push but the keys that got him to where he pushes; if different keys do,
+ * what he loses with any of them counts. One wall at a time; a push with too little room is left to shortPushwalls.
  */
 export function unreachablePickups(l: ParsedLevel): string[] {
   const world = worldOf(l);
@@ -193,8 +203,11 @@ export function unreachablePickups(l: ParsedLevel): string[] {
     for (const { from, dx, dy, free } of pushes(world, start, wall)) {
       if (free < PUSHWALL_DISTANCE) continue;
       const rest = { x: wall.x + dx * PUSHWALL_DISTANCE, y: wall.y + dy * PUSHWALL_DISTANCE };
-      const after = playerReach(world, from, rest);
-      const lost = reachable.filter((o) => !after(o.pos));
+      const ways = KEY_SETS.filter((keys) => playerReach(world, start, wall, [], keys)(from)).map((keys) => ({
+        keys,
+        after: playerReach(world, from, rest, keys),
+      }));
+      const lost = reachable.filter((o) => ways.some(({ keys, after }) => !keys.includes(o.kind) && !after(o.pos)));
       out.push(...lost.map((o) => `${name(o)} cut off by the pushwall ${at(wall)} pushed from ${at(from)}`));
     }
   }

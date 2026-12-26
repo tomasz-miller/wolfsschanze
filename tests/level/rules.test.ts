@@ -184,6 +184,19 @@ describe('unreachablePickups', () => {
       'ironKey (6.5,1.5) cut off by the pushwall (4,1) pushed from (3,1)',
     ]);
   });
+
+  it('the player keeps the key he needed to get to the wall', () => {
+    const secret = make(['###########', '#...B..P..E', '########..#', '###########'], [
+      pickup('brassKey', 2.5), pickup('medkit', 3.5), pickup('ammo', 8.5),
+    ]);
+    expect(unreachablePickups(secret)).toEqual([]);
+    // Either key gets him to the wall, and he can go back for the other one.
+    const either = make(['########', '#.B.P..#', '#.I.####', '########'], [pickup('brassKey', 1.5), pickup('ironKey', 1.5, 2.5)]);
+    expect(unreachablePickups(either)).toEqual([]);
+    // Pushed west, the block rests on (3,1) and shuts off the start: the key is in his pocket, the ammo is lost.
+    const back = make(['########', '#.B..P.#', '###.##.#', '###....#', '########'], [pickup('brassKey', 1.5), pickup('ammo', 1.5)]);
+    expect(unreachablePickups(back)).toEqual(['ammo (1.5,1.5) cut off by the pushwall (5,1) pushed from (6,1)']);
+  });
 });
 
 describe('ammoBalance', () => {
