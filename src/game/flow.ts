@@ -27,14 +27,18 @@ export type Effect =
 
 /** Screens drawn over the frozen last frame of play. Death draws over the live death camera instead (game.ts, Task 18d). */
 export const FROZEN_SCREENS: readonly Screen[] = ['paused', 'dead', 'summary'];
-/** Death and the summary keep the pointer lock, so a click goes on without asking for it again. */
+/**
+ * Death and the summary keep the pointer lock, so a click goes on without asking for it again. The story pages after a
+ * summary release it: under the lock the browser takes the first Esc for itself, and Esc must skip the pages.
+ */
 export const KEEPS_LOCK: readonly Screen[] = ['dead', 'summary'];
 
 /**
  * The effects of going from `prev` to `next` with `action`. The action's own effects come first (every level change
  * also resets per-level state), then those of the screen change: the title rereads the save, entering or leaving play
  * drops held input (the sim starts or stops), leaving play for a frozen screen freezes the frame, play asks for the
- * lock and every other screen but death and the summary releases it.
+ * lock and every other screen but death and the summary releases it. Turning a story page has no action and changes no
+ * screen, so it has no effect.
  */
 export function screenChange(prev: Screen, next: Screen, action: UiAction | null): Effect[] {
   const e: Effect[] = [];

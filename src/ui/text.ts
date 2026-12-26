@@ -1,7 +1,4 @@
-/**
- * All UI and in-game text but the story pages (`ui/story.ts`). English only; the hero's name "Dąb" is the one non-ASCII
- * character.
- */
+/** All UI and in-game text but the story pages (`ui/story.ts`). English only, plain ASCII. */
 export const TEXT = {
   title: 'WOLFSSCHANZE',
   newGame: 'New Game',
@@ -20,6 +17,7 @@ export const TEXT = {
   kills: 'Kills',
   secrets: 'Secrets',
   pressAnyKey: 'Press any key',
+  storyKeys: 'Any key: next    Esc: skip',
   brightness: 'Brightness',
   sensitivity: 'Mouse sensitivity',
   volume: 'Volume',
@@ -37,13 +35,6 @@ export const TEXT = {
   devGodOn: 'God mode on',
   devGodOff: 'God mode off',
   devMs: 'ms',
-  intro: [
-    'Summer, 1944.',
-    'Roman Mielnik, called Dąb, crosses the forest line in the dark.',
-    'Ahead lies the Wolfsschanze, the headquarters in the woods.',
-    'No orders, no backup. Only what he can carry.',
-    'Find the way down, and do not be seen.',
-  ],
 } as const;
 
 /** The message for a door that needs a key the player lacks. */

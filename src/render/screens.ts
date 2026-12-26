@@ -40,10 +40,11 @@ const SUMMARY_VALUE_RIGHT = 208;
 const SUMMARY_PROMPT_Y = 122;
 const DEAD_Y = 76;
 const CLICK_TO_PLAY_Y = 60;
-const INTRO_W = 280;
-const INTRO_LINE = 10;
-const INTRO_PARA = 6;
-const INTRO_PROMPT_Y = 164;
+const STORY_W = 280;
+const STORY_LINE = 10;
+const STORY_PARA = 6;
+const STORY_HINT_Y = 150;
+const STORY_PROMPT_Y = 164;
 const TRACK_H = 3;
 
 /** Packed ABGR times `k` per channel, opaque. */
@@ -137,7 +138,7 @@ export interface ScreenInfo {
 
 /**
  * Draws the screen of `ui` straight into the packed `fb.out`, after postProcess and the HUD, in fixed colours. Title,
- * intro and options opened from the title clear the whole frame to SCREEN_BG first. Paused, death, summary and options
+ * story pages (intro) and options opened from the title clear the whole frame to SCREEN_BG first. Paused, death, summary and options
  * opened from the pause darken the view rows of the frozen frame (the HUD stays) and draw over them with a shadow.
  * Playing (only drawn without the pointer lock) adds the click-to-play line to the live frame.
  */
@@ -154,19 +155,22 @@ export function drawScreen(fb: Framebuffer, ui: UiState, info: ScreenInfo = {}):
       drawItems(fb, ink, ui, layoutItems(ui));
       return;
     case 'intro': {
-      const paras = TEXT.intro.map((p) => wrapText(p, INTRO_W));
+      const { pages } = ui.story.run;
+      const page = pages[ui.story.page];
+      const paras = (page?.text ?? []).map((p) => wrapText(p, STORY_W));
       const lines = paras.reduce((n, p) => n + p.length, 0);
-      const h = lines * INTRO_LINE + (paras.length - 1) * INTRO_PARA;
-      let y = (INTRO_PROMPT_Y - h) >> 1;
-      const x = (SCREEN_W - INTRO_W) >> 1;
+      const h = lines * STORY_LINE + (paras.length - 1) * STORY_PARA;
+      let y = (STORY_PROMPT_Y - h) >> 1;
+      const x = (SCREEN_W - STORY_W) >> 1;
       for (const p of paras) {
         for (const line of p) {
           text(fb, ink, x, y, line, TEXT_INK);
-          y += INTRO_LINE;
+          y += STORY_LINE;
         }
-        y += INTRO_PARA;
+        y += STORY_PARA;
       }
-      centred(fb, ink, INTRO_PROMPT_Y, TEXT.pressAnyKey, ITEM_IDLE);
+      if (page?.hint !== undefined) centred(fb, ink, STORY_HINT_Y, page.hint, ITEM_IDLE);
+      centred(fb, ink, STORY_PROMPT_Y, pages.length > 1 ? TEXT.storyKeys : TEXT.pressAnyKey, ITEM_IDLE);
       return;
     }
     case 'playing':

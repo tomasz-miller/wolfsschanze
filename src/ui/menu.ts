@@ -3,7 +3,7 @@ import { DEATH_TEXT_SEC } from '../render/deathCam';
 import { GLYPH_H, textWidth } from '../render/font';
 import { SCREEN_W } from '../render/framebuffer';
 import { menuItems, nextScreen, type MenuItem, type Screen } from './screens';
-import { NO_RUNS, type StoryRuns } from './story';
+import { NO_RUNS, type StoryRun, type StoryRuns } from './story';
 import { TEXT } from './text';
 
 /** The three sliders of the options screen. */
@@ -48,13 +48,15 @@ export interface UiState {
   hasSave: boolean;
   options: Options;
   /**
-   * What each way into play leads through and to (`storyRuns`), set by the game with `hasSave` and at the end of a
-   * level. So far only `summary.then` is read: 'title' after the last level.
+   * What each way into play leads through and to (`storyRuns`), set by the game with `hasSave` and when play stops.
+   * Read only when one of those ways is taken.
    */
   runs: StoryRuns;
+  /** The story on the `intro` screen and its page, taken from `runs` when it opened; later changes of `runs` leave it. */
+  story: { run: StoryRun; page: number };
   /**
-   * Time (seconds) the current screen appeared. The death screen appears with its text, after the death camera
-   * (`enterFromPlay`), so its any-key guard starts only then.
+   * Time (seconds) the current screen, or the current story page, appeared. The death screen appears with its text,
+   * after the death camera (`enterFromPlay`), so its any-key guard starts only then.
    */
   since: number;
 }
@@ -74,9 +76,9 @@ export interface UiResult {
 /** Arrow left/right step per option. */
 export const OPTION_STEP: Readonly<Record<OptionKey, number>> = { gamma: 0.05, sensitivity: 0.1, volume: 0.05 };
 /**
- * Intro, death and summary take input only this long after they appeared, and only a fresh press (no key repeat), so
- * a key or button held when the screen appeared cannot skip it. Esc on the pause screen waits as long, so the Esc
- * that released the pointer lock cannot resume at once.
+ * Each story page, death and the summary take input only this long after they appeared, and only a fresh press (no key
+ * repeat), so a key or button held when they appeared cannot skip them. Esc on the pause screen waits as long, so the
+ * Esc that released the pointer lock cannot resume at once.
  */
 export const ANY_KEY_GUARD_SEC = 0.5;
 
@@ -176,7 +178,8 @@ export function layoutItems(ui: Pick<UiState, 'screen' | 'hasSave'>): LaidItem[]
 
 /** The state on page load: the title, New Game selected. */
 export function initialUi(options: Options, hasSave: boolean, now: number, runs: StoryRuns = NO_RUNS): UiState {
-  return { screen: 'title', sel: 0, optionsFrom: 'title', hasSave, options, runs, since: now };
+  const story = { run: NO_RUNS.newGame, page: 0 };
+  return { screen: 'title', sel: 0, optionsFrom: 'title', hasSave, options, runs, story, since: now };
 }
 
 /** The same state on `screen`, which appeared at `now`, with its first item selected. */
@@ -223,14 +226,25 @@ function go(ui: UiState, screen: Screen, now: number, action: UiAction | null = 
   return { ui: enterScreen(ui, screen, now), action };
 }
 
+/** Past the last page of `run`, or past a run without pages. */
+function leaveStory(ui: UiState, run: StoryRun, now: number, action: UiAction): UiResult {
+  return go(ui, nextScreen(ui.screen, run.then === 'title' ? 'end' : 'start'), now, action);
+}
+
+/** Into `run` with `action`: its first page, or straight to where it leads when it has none. */
+function enterStory(ui: UiState, run: StoryRun, now: number, action: UiAction): UiResult {
+  if (run.pages.length === 0) return leaveStory(ui, run, now, action);
+  return go({ ...ui, story: { run, page: 0 } }, nextScreen(ui.screen, 'story'), now, action);
+}
+
 /** Activates item `id` of the current menu screen. */
 function activate(ui: UiState, id: ItemId, now: number): UiResult {
   const s = ui.screen;
   switch (id) {
     case 'newGame':
-      return go(ui, nextScreen(s, 'newGame'), now, 'newGame');
+      return enterStory(ui, ui.runs.newGame, now, 'newGame');
     case 'continue':
-      return go(ui, nextScreen(s, 'continue'), now, 'continue');
+      return enterStory(ui, ui.runs.continue, now, 'continue');
     case 'options': {
       const from = s === 'paused' ? 'paused' : 'title';
       return go({ ...ui, optionsFrom: from }, nextScreen(s, 'options'), now);
@@ -251,22 +265,27 @@ function activate(ui: UiState, id: ItemId, now: number): UiResult {
 /** Keys that are not "any key": modifiers, Caps Lock, Fn and the function keys (Cmd+Tab or Cmd+R must not go on). */
 const NOT_ANY_KEY = /^(?:Shift|Control|Alt|Meta|OS|CapsLock|Fn)|^F\d+$/;
 
-function anyKey(ui: UiState, fresh: boolean, now: number): UiResult {
+/** An any-key press on a story page, death or the summary; `skip` (Esc) leaves a story from any of its pages. */
+function anyKey(ui: UiState, fresh: boolean, skip: boolean, now: number): UiResult {
   if (!fresh || now - ui.since < ANY_KEY_GUARD_SEC) return { ui, action: null };
-  const ends = ui.screen === 'summary' && ui.runs.summary.then === 'title';
-  return go(ui, nextScreen(ui.screen, ends ? 'end' : 'anyKey'), now, 'anyKey');
+  if (ui.screen === 'summary') return enterStory(ui, ui.runs.summary, now, 'anyKey');
+  if (ui.screen !== 'intro') return go(ui, nextScreen(ui.screen, 'anyKey'), now, 'anyKey');
+  const { run, page } = ui.story;
+  if (skip || page + 1 >= run.pages.length) return leaveStory(ui, run, now, 'anyKey');
+  return { ui: { ...ui, story: { run, page: page + 1 }, since: now }, action: null };
 }
 
 /**
  * A keydown (`code` = KeyboardEvent.code) at time `now`. Menus: arrows up/down select (wrapping, skipping Preview),
  * Enter or Space activate, left/right step a slider or flip the Tactical AI toggle (not on key repeat), Esc goes
- * back (options), resumes (pause, after the guard) or does nothing (title). Intro, death and summary: any fresh key
- * after the guard but modifiers, Caps Lock, Fn and F-keys; the summary of the last level leads to the title. Playing
- * (only without the pointer lock): Esc pauses.
+ * back (options), resumes (pause, after the guard) or does nothing (title). Story pages, death and summary: any fresh
+ * key after the guard but modifiers, Caps Lock, Fn and F-keys goes on, on a story page to the next one, and Esc skips
+ * the rest of the story. New Game, Continue and the summary lead through their story in `runs` into play, the summary
+ * of the last level to the title. Playing (only without the pointer lock): Esc pauses.
  */
 export function uiKey(ui: UiState, code: string, repeat: boolean, now: number): UiResult {
   const s = ui.screen;
-  if (ANY_KEY_SCREENS.includes(s)) return anyKey(ui, !repeat && !NOT_ANY_KEY.test(code), now);
+  if (ANY_KEY_SCREENS.includes(s)) return anyKey(ui, !repeat && !NOT_ANY_KEY.test(code), code === 'Escape', now);
   if (s === 'playing') return code === 'Escape' && !repeat ? go(ui, nextScreen(s, 'esc'), now) : { ui, action: null };
   const items = layoutItems(ui);
   const item = items[ui.sel];
@@ -309,12 +328,13 @@ const inside = (b: Box, x: number, y: number): boolean => x >= b.x && x < b.x + 
 /**
  * The mouse at framebuffer pixel (x, y), `click` for a left button press. Menus: hovering an enabled item selects it,
  * a click activates it (anywhere on the Tactical AI box flips it); a click on a slider's track sets the value from the
- * position. Intro, death and summary: a click after the guard goes on. Playing (only without the pointer lock): a
- * click asks for the lock.
+ * position. Story pages, death and summary: a click after the guard goes on, on a story page to the next one; the
+ * summary of the last level leads to the title, through the epilogue if it has one. Playing (only without the pointer
+ * lock): a click asks for the lock.
  */
 export function uiPointer(ui: UiState, x: number, y: number, click: boolean, now: number): UiResult {
   const s = ui.screen;
-  if (ANY_KEY_SCREENS.includes(s)) return anyKey(ui, click, now);
+  if (ANY_KEY_SCREENS.includes(s)) return anyKey(ui, click, false, now);
   if (s === 'playing') return { ui, action: click ? 'lock' : null };
   const items = layoutItems(ui);
   const n = items.findIndex((it) => it.enabled && inside(it.box, x, y));

@@ -17,9 +17,9 @@ import { loadoutFromSearch } from './dev/loadout';
 import { abArms, devCheat, devFlags, giveAll, sessionStoreFor, smoothFrameMs, toggleGod } from './game/dev';
 import { FROZEN_SCREENS, lockGranted, loopChange, screenChange, type Effect } from './game/flow';
 import { loadOptions, saveOptions, type Options } from './game/options';
+import { leavePlay, progress } from './game/progress';
 import { loadSave } from './game/save';
 import { createSession, type Session } from './game/session';
-import { storyRuns } from './game/storyRuns';
 import { createTacticsHost } from './game/tactics';
 import { browserStore, memoryStore } from './platform/storage';
 import { squads } from './sim/ai/tactics';
@@ -35,8 +35,7 @@ import {
   statusMessage,
   telemetrySessionId,
 } from './tactics/telemetry';
-import { enterFromPlay, initialUi, uiKey, uiPointer, type UiResult, type UiState } from './ui/menu';
-import { nextScreen } from './ui/screens';
+import { initialUi, uiKey, uiPointer, type UiResult, type UiState } from './ui/menu';
 import { summaryRows } from './ui/summary';
 import { TEXT } from './ui/text';
 
@@ -99,12 +98,7 @@ let showTacticsLog = false;
 
 /** Seconds on the clock the render time uses, for input event times. */
 const now = (): number => performance.now() / 1000;
-/** What the screens know of the save and the session: is Continue offered, and where each way into play leads. */
-function progress(): Pick<UiState, 'hasSave' | 'runs'> {
-  const saved = loadSave(sessionStore, LEVELS.length);
-  return { hasSave: saved !== null, runs: storyRuns(LEVELS, saved?.levelIndex ?? null, session?.levelIndex ?? null) };
-}
-const atBoot = progress();
+const atBoot = progress(LEVELS, sessionStore, session);
 let ui: UiState = initialUi(loadOptions(store), atBoot.hasSave, now(), atBoot.runs);
 /**
  * Tactical AI: squad advice from the local decision server. With the option Off (the default) the advisor is never
@@ -204,7 +198,7 @@ function run(effects: readonly Effect[]): void {
         saveOptions(store, ui.options);
         break;
       case 'refreshSave':
-        ui = { ...ui, ...progress() };
+        ui = { ...ui, ...progress(LEVELS, sessionStore, session) };
         break;
       case 'blur':
         input.onBlur();
@@ -237,17 +231,14 @@ function apply(r: UiResult): void {
 
 /**
  * The screen `ev` leads to from playing, at once (lock lost, blur, death, the elevator). Death starts the death camera;
- * its screen counts as appeared only when the camera is done (`enterFromPlay`).
+ * its screen counts as appeared only when the camera is done (`leavePlay`).
  */
 function leavePlaying(ev: 'esc' | 'died' | 'levelComplete'): void {
   if (ui.screen !== 'playing') return;
   const t = now();
-  const next = nextScreen('playing', ev);
-  if (next === 'dead') deathAt = t;
+  if (ev === 'died') deathAt = t;
   if (ev !== 'esc') recorder?.endRun(ev === 'died' ? 'died' : 'complete');
-  // The summary must know whether another level follows.
-  if (ev === 'levelComplete') ui = { ...ui, runs: progress().runs };
-  apply({ ui: enterFromPlay(ui, next, t), action: null });
+  apply({ ui: leavePlay(ui, ev, t, progress(LEVELS, sessionStore, session)), action: null });
 }
 
 /** Mouse position in framebuffer pixels. */
