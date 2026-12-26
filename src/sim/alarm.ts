@@ -1,4 +1,5 @@
 import { DT } from '../core/fixedStep';
+import { atan2 } from '../core/trig';
 import type { Vec2 } from '../core/math';
 import type { ParsedLevel } from '../level/parse';
 import { findPath } from './ai/pathfind';
@@ -136,7 +137,7 @@ export function alarmTouch(world: World, goal: Vec2): AlarmTouch | undefined {
   for (const [nx, ny] of SIDES) {
     if (world.grid.tile(gx + nx, gy + ny) !== 'alarmSwitch') continue;
     const k = 0.5 - ALARM_TOUCH_DIST;
-    return { pos: { x: gx + 0.5 + nx * k, y: gy + 0.5 + ny * k }, angle: Math.atan2(ny, nx) };
+    return { pos: { x: gx + 0.5 + nx * k, y: gy + 0.5 + ny * k }, angle: atan2(ny, nx) };
   }
   return undefined;
 }

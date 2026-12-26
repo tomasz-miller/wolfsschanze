@@ -1,3 +1,4 @@
+import { cos, sin } from '../../../core/trig';
 import type { Vec2 } from '../../../core/math';
 import { DOG_SIDE, ENEMY_RADIUS, MAX_PATH_NODES, PLAYER_VIEW_HALF_ANGLE, STEALTH_COST } from '../../tuning';
 import type { Enemy, World } from '../../types';
@@ -21,8 +22,8 @@ const DIRS: readonly (readonly [number, number])[] = [
   [-1, -1],
   [1, -1],
 ];
-const COS_VIEW = Math.cos(PLAYER_VIEW_HALF_ANGLE);
-const COS_SIDE = Math.cos(DOG_SIDE.angle);
+const COS_VIEW = cos(PLAYER_VIEW_HALF_ANGLE);
+const COS_SIDE = cos(DOG_SIDE.angle);
 
 /**
  * True if an enemy standing on the centre `tile` of a tile is hidden from the player, body and all: the player has no
@@ -58,8 +59,8 @@ export function stealthCost(world: World, self: Enemy, side?: Vec2): TileCost {
   const { width, height } = world.grid;
   const memo = new Float32Array(width * height).fill(-1);
   const p = world.player.pos;
-  const fx = Math.cos(world.player.angle);
-  const fy = Math.sin(world.player.angle);
+  const fx = cos(world.player.angle);
+  const fy = sin(world.player.angle);
   const taken = new Uint8Array(width * height);
   for (const e of world.enemies) {
     if (e === self || e.state === 'dead') continue;

@@ -1,4 +1,5 @@
 import { DT } from '../../core/fixedStep';
+import { atan2 } from '../../core/trig';
 import type { Vec2 } from '../../core/math';
 import { flood } from '../flood';
 import {
@@ -219,7 +220,7 @@ export function flankTarget(world: World, e: Enemy, lastSeen: Vec2): Vec2 | unde
       const ty = t.y - c.y;
       const d = Math.hypot(tx, ty);
       if (d < near || d > far || !lineOfSight(world, t, c)) continue;
-      const angle = Math.atan2(Math.abs(tx * ry - ty * rx), tx * rx + ty * ry);
+      const angle = atan2(Math.abs(tx * ry - ty * rx), tx * rx + ty * ry);
       if (angle > bestAngle + ANGLE_EPS) {
         best = t;
         bestAngle = angle;

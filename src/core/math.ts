@@ -1,3 +1,5 @@
+import { atan2 } from './trig';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -15,5 +17,5 @@ export function normAngle(a: number): number {
 
 /** Angle in radians of the direction from `from` to `to` (atan2 of the delta). */
 export function angleTo(from: Vec2, to: Vec2): number {
-  return Math.atan2(to.y - from.y, to.x - from.x);
+  return atan2(to.y - from.y, to.x - from.x);
 }

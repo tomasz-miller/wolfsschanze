@@ -1,4 +1,5 @@
 import { DT } from '../../../core/fixedStep';
+import { atan2, cos, sin } from '../../../core/trig';
 import type { Vec2 } from '../../../core/math';
 import { flood } from '../../flood';
 import {
@@ -202,8 +203,8 @@ function strikeGoal(world: World, b: Enemy, a: Arena, field: Field): Vec2 | unde
   for (const c of bandTiles(world, b, a)) {
     const cost = fieldCost(field, c.tile);
     if (cost === Infinity || sameTile(c.tile, b.pos)) continue;
-    const bearing = Math.atan2(c.tile.y - p.pos.y, c.tile.x - p.pos.x) - p.angle;
-    const angle = Math.abs(Math.atan2(Math.sin(bearing), Math.cos(bearing)));
+    const bearing = atan2(c.tile.y - p.pos.y, c.tile.x - p.pos.x) - p.angle;
+    const angle = Math.abs(atan2(sin(bearing), cos(bearing)));
     tiles.push({ tile: c.tile, angle, cost });
     widest = Math.max(widest, angle);
   }
@@ -398,7 +399,7 @@ export function bossGoal(world: World, b: Enemy, s: BossState): Vec2 {
     for (const c of band) {
       const tx = c.tile.x - p.x;
       const ty = c.tile.y - p.y;
-      const angle = Math.atan2(Math.abs(tx * ry - ty * rx), tx * rx + ty * ry);
+      const angle = atan2(Math.abs(tx * ry - ty * rx), tx * rx + ty * ry);
       if (angle > widest + ANGLE_EPS) {
         best = c;
         widest = angle;

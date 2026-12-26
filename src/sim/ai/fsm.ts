@@ -1,5 +1,6 @@
 import { DT } from '../../core/fixedStep';
 import { angleTo, normAngle } from '../../core/math';
+import { atan2 } from '../../core/trig';
 import type { Vec2 } from '../../core/math';
 import { LEN_EPS, alarmRoute, alarmTouch, reachesAlarmSwitch, touchesAlarmSwitch, triggerAlarm } from '../alarm';
 import type { AlarmRoute } from '../alarm';
@@ -240,7 +241,7 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
       const dy = e.pos.y - b.pos.y;
       const d = Math.hypot(dx, dy);
       if (d > 0) {
-        e.angle = Math.atan2(dy, dx);
+        e.angle = atan2(dy, dx);
         // A dog of a living boss steps aside where it cannot back off (packGiveWay); any other enemy, a dead boss's
         // dog too, backs straight off.
         const pack = packOwner(world, e) !== undefined;
@@ -281,7 +282,7 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
   let blocker: ReturnType<typeof moveEnemyBy> = undefined;
   if (d > 0) {
     const len = Math.min(d, step);
-    e.angle = Math.atan2(dy, dx);
+    e.angle = atan2(dy, dx);
     blocker = moveEnemyBy(world, e, (dx / d) * len, (dy / d) * len);
   }
   if (dist(e.pos, node) <= ARRIVE_EPS) {

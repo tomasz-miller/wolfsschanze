@@ -1,4 +1,5 @@
 import { normAngle } from '../core/math';
+import { cos, sin } from '../core/trig';
 import type { Vec2 } from '../core/math';
 import { DT } from '../core/fixedStep';
 import { clampAgainstActors } from './actorCollision';
@@ -116,10 +117,10 @@ export function movePlayer(world: World, cmd: Command): void {
 
   if (cmd.forward === 0 && cmd.strafe === 0) return;
 
-  const cos = Math.cos(p.angle);
-  const sin = Math.sin(p.angle);
-  let vx = cmd.forward * cos - cmd.strafe * sin;
-  let vy = cmd.forward * sin + cmd.strafe * cos;
+  const cosA = cos(p.angle);
+  const sinA = sin(p.angle);
+  let vx = cmd.forward * cosA - cmd.strafe * sinA;
+  let vy = cmd.forward * sinA + cmd.strafe * cosA;
   if (cmd.forward !== 0 && cmd.strafe !== 0) {
     vx *= Math.SQRT1_2;
     vy *= Math.SQRT1_2;
