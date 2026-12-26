@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/level/levels';
 import { parseLevel, type ParsedLevel } from '../../src/level/parse';
 import type { EnemyKind, LevelObject, PickupKind } from '../../src/level/types';
+import { LEVEL_PAGES } from '../../src/ui/story';
 import { createWorld, DEFAULT_LOADOUT, IDLE, step } from '../../src/sim/world';
 import { updatePlayerWeapon } from '../../src/sim/weapons';
 import {
@@ -326,6 +327,14 @@ describe('campaign levels', () => {
       expect(levelProblems(parseLevel(source))).toEqual([]);
     });
   }
+
+  it("the levels are 'level1' to 'level<n>' in order, each with its story page", () => {
+    // ?level=N, the story pages and the epilogue find a level by its id.
+    const ids = CAMPAIGN.map((l) => l.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids).toEqual(ids.map((_, i) => `level${i + 1}`));
+    expect(ids.filter((id) => !Object.hasOwn(LEVEL_PAGES, id))).toEqual([]);
+  });
 
   it('the ammo note in the name of a test never throws', () => {
     const good = make(room(5, 3)).source;

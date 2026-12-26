@@ -15,7 +15,7 @@ import type { SimEvent, World } from '../../../src/sim/types';
 import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../../src/sim/world';
 import { OutcomeTracker } from '../../../src/tactics/outcome';
 import { PROMPTS } from '../../../src/tactics/prompts';
-import { buildRequest } from '../../../src/tactics/state';
+import { buildRequest, feasibleOrders } from '../../../src/tactics/state';
 
 const HALL = ['##############', '#............#', '#............#', '#............#', '##############'];
 
@@ -130,10 +130,12 @@ describe('officer (campaign foundation step 2)', () => {
     expect(w.pickups).toEqual([{ kind: 'ammo', pos: { x: 9.5, y: 2.5 }, taken: false, amount: 4 }]);
   });
 
+  // The player is sealed in at (1,5); the switch is in the hall's east wall.
+  const SWITCH_HALL = ['############', '#..........#', '#..........#', '#..........A', '############', '#.##########', '############'];
+  const SEALED_IN: Vec2 = { x: 1.5, y: 5.5 };
+
   it('takes cover, may run for the alarm', () => {
-    // The player is sealed in at (1,5); the switch is in the hall's east wall.
-    const grid = ['############', '#..........#', '#..........#', '#..........A', '############', '#.##########', '############'];
-    const w = mk([enemy('officer', 6.5, 2.5)], { x: 1.5, y: 5.5 }, grid);
+    const w = mk([enemy('officer', 6.5, 2.5)], SEALED_IN, SWITCH_HALL);
     const e = w.enemies[0]!;
     expect(usesCover(e)).toBe(true);
     expect(alarmRoute(w, e)).not.toBeNull();
@@ -145,6 +147,19 @@ describe('officer (campaign foundation step 2)', () => {
     expect(e.state).toBe('runToAlarm');
     for (let i = 0; i < 300 && !w.alarm.active; i++) step(w, IDLE);
     expect(w.alarm.active).toBe(true);
+  });
+
+  it('alone in chase he may be ordered to raise the alarm', () => {
+    const orders = (kind: EnemyKind, grid?: string[]) => {
+      const w = mk([enemy(kind, 6.5, 2.5)], grid && SEALED_IN, grid);
+      const e = w.enemies[0]!;
+      e.state = 'chase';
+      return feasibleOrders(w, squadOf(w, e));
+    };
+    expect(orders('officer', SWITCH_HALL)).toContain('raiseAlarm');
+    // Not offered to everyone: a dog never runs, and the plain hall has no switch.
+    expect(orders('dog', SWITCH_HALL)).not.toContain('raiseAlarm');
+    expect(orders('officer')).not.toContain('raiseAlarm');
   });
 
   it('pairs with a guard two tiles away', () => {

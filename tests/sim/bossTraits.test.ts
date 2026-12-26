@@ -47,14 +47,12 @@ function fight(w: World): number {
 
 describe('boss registry (campaign foundation step 3)', () => {
   it("Ratzenhuber's row carries today's numbers", () => {
-    expect(BOSS_TRAITS).toStrictEqual({
-      ratzenhuber: {
-        health: 400,
-        speed: 1.4,
-        runSpeed: 2.6,
-        pistol: { cooldown: 0.6, dmg: [6, 12] },
-        dogs: { alive: 2, interval: 12, total: 6 },
-      },
+    expect(BOSS_TRAITS.ratzenhuber).toStrictEqual({
+      health: 400,
+      speed: 1.4,
+      runSpeed: 2.6,
+      pistol: { cooldown: 0.6, dmg: [6, 12] },
+      dogs: { alive: 2, interval: 12, total: 6 },
     });
     const b = boss(arenaWorld());
     expect(b.bossId).toBe('ratzenhuber');

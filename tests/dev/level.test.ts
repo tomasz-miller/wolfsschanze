@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { devLevelsFromSearch } from '../../src/dev/level';
-import { BOSS_ARENA_LEVEL } from '../../src/level/levels';
+import { BOSS_ARENA_LEVEL, CAMPAIGN } from '../../src/level/levels';
 import type { LevelSource } from '../../src/level/types';
 
 describe('devLevelsFromSearch', () => {
@@ -38,8 +38,20 @@ describe('devLevelsFromSearch', () => {
       expect(r.warnings.length, value).toBe(1);
       expect(r.warnings[0], value).toContain(JSON.stringify(value));
     }
-    // The campaign of today has only level 1.
-    expect(pick('?level=2')).toMatchObject({ levels: undefined, warnings: { length: 1 } });
+  });
+
+  it('without a list it looks in the campaign', () => {
+    // True for any campaign, whichever levels exist: the same answer as with the campaign handed in...
+    for (const n of [2, 3, 4, 5, 6, 7]) expect(pick(`?level=${n}`), `${n}`).toEqual(pick(`?level=${n}`, CAMPAIGN));
+    // ...and a level 7 that joins it is found.
+    const seven: LevelSource = { ...BOSS_ARENA_LEVEL, id: 'level7' };
+    const before = [...CAMPAIGN];
+    CAMPAIGN.splice(0, CAMPAIGN.length, seven);
+    try {
+      expect(pick('?level=7')).toEqual({ levels: [seven], warnings: [] });
+    } finally {
+      CAMPAIGN.splice(0, CAMPAIGN.length, ...before);
+    }
   });
 
   it('level 7 is the last one: ?level=8 warns even when a level8 exists', () => {
