@@ -4,6 +4,7 @@ import { atan2 } from '../../core/trig';
 import type { Vec2 } from '../../core/math';
 import { LEN_EPS, alarmRoute, alarmTouch, reachesAlarmSwitch, touchesAlarmSwitch, triggerAlarm } from '../alarm';
 import type { AlarmRoute } from '../alarm';
+import { bossIdOf, bossTraits } from '../bossTraits';
 import { doorAt, isPassable, openDoor } from '../doors';
 import { traitsOf } from '../enemyTraits';
 import { flood } from '../flood';
@@ -13,7 +14,6 @@ import {
   BLOCKED_REPATH_TIME,
   DOG_MELEE_RANGE,
   ENEMY_RADIUS,
-  ENEMY_SPEED,
   GIVE_WAY_TIME,
   MAX_PATH_NODES,
   PARTNER_DIST,
@@ -25,8 +25,8 @@ import {
   SEARCH_TURN_SPEED,
 } from '../tuning';
 import type { ActiveOrder, Enemy, World } from '../types';
+import { BOSS_UPDATE } from './bosses';
 import { lurkSpot, makeWay, packOwner, packRoute } from './bosses/bossDogs';
-import { updateRatzenhuber } from './bosses/ratzenhuber';
 import { attackReady, dogBite, tryStartAttack, updateAttack, updatePain } from './combat';
 import { coverSpot } from './cover';
 import { findPath, isDecorOnlyTile, isWalkable } from './pathfind';
@@ -178,14 +178,14 @@ function noteMove(e: Enemy, from: Vec2): void {
 
 /**
  * Movement speed of `e` in tiles per second: a kind with a `runSpeed` runs in chase, while running for the alarm and
- * under any squad order; everything else, dogs included, walks at its `speed`, the boss at ENEMY_SPEED.boss.
+ * under any squad order; everything else, dogs included, walks at its `speed`, a boss at that of his bossTraits.
  */
 export function enemySpeed(e: Enemy): number {
   const traits = traitsOf(e.kind);
   if (traits?.runSpeed !== undefined && (e.state === 'chase' || e.state === 'runToAlarm' || e.order)) {
     return traits.runSpeed;
   }
-  return traits?.speed ?? ENEMY_SPEED.boss;
+  return traits?.speed ?? bossTraits(e).speed;
 }
 
 /**
@@ -1062,8 +1062,8 @@ function search(world: World, e: Enemy): void {
  * One AI tick for every enemy, in id order (R11d): perception, state transitions and movement. Partners alarmed by
  * an enemy this tick become alerted after all enemies have run, in the order they were alarmed. Enemies whose
  * reaction ended this tick with a switch in reach compete for the one runner slot afterwards (R13c): the shortest
- * route wins (lower id on a tie) and enters runToAlarm, the others chase. A boss runs updateRatzenhuber instead; dogs he
- * releases join the list and run in the same tick.
+ * route wins (lower id on a tie) and enters runToAlarm, the others chase. A boss runs his own update instead
+ * (BOSS_UPDATE); dogs he releases join the list and run in the same tick.
  */
 export function updateEnemies(world: World): void {
   const alarmed: Enemy[] = [];
@@ -1076,8 +1076,8 @@ export function updateEnemies(world: World): void {
     e.repath = Math.max(0, e.repath - DT);
     e.cooldown = Math.max(0, e.cooldown - DT);
     if (e.kind === 'boss') {
-      // The boss runs his own machine, outside the alarm and partner logic (R16e).
-      updateRatzenhuber(world, e);
+      // A boss runs his own machine, outside the alarm and partner logic (R16e).
+      BOSS_UPDATE[bossIdOf(e)](world, e);
       if (e.state === before) e.stateTime += DT;
       continue;
     }

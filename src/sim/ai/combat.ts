@@ -1,10 +1,10 @@
 import { DT } from '../../core/fixedStep';
 import { angleTo } from '../../core/math';
+import { bossTraits } from '../bossTraits';
 import { ENEMY_TRAITS, traitsOf } from '../enemyTraits';
 import type { EnemyTraits } from '../enemyTraits';
 import {
   AIM_TIME,
-  BOSS_PISTOL,
   ENEMY_ATTACK_RANGE,
   HIT_CHANCE,
   PAIN_CHANCE,
@@ -109,7 +109,7 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
  * One attack of `e` on the player, with no range or sight checks (the callers make them). An enemy with a gun fires
  * one shot (a `shot` event, then a hit roll with hitChance); a bite always hits. Weapon, damage and hit bonus per
  * ENEMY_TRAITS.
- * The boss fires his pistol like a guard, with BOSS_PISTOL damage (R16b). A hit names `e` as its `by`.
+ * A boss fires his pistol like a guard, with the damage of his bossTraits (R16b). A hit names `e` as its `by`.
  * Either way `lastShotTick` records the tick for the renderer's fire frame.
  */
 export function enemyAttack(world: World, e: Enemy): void {
@@ -117,8 +117,8 @@ export function enemyAttack(world: World, e: Enemy): void {
   if (world.status !== 'playing') return;
   const p = world.player;
   e.lastShotTick = world.tick;
-  // The boss has no traits: his pistol and its damage are BOSS_PISTOL, with no hit bonus.
-  const { attack, damage, hitBonus } = traitsOf(e.kind) ?? { attack: 'pistol', damage: BOSS_PISTOL.dmg, hitBonus: 0 };
+  // A boss has no row in ENEMY_TRAITS: he fires the pistol of his bossTraits, with no hit bonus.
+  const { attack, damage, hitBonus } = traitsOf(e.kind) ?? { attack: 'pistol', damage: bossTraits(e).pistol.dmg, hitBonus: 0 };
   if (attack === 'bite') {
     damagePlayer(world, rollDamage(world, damage), e.id);
     return;

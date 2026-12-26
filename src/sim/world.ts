@@ -6,6 +6,7 @@ import { FACING_ANGLE } from '../level/facing';
 import { updateAlarm } from './alarm';
 import { assignPartners, updateEnemies } from './ai/fsm';
 import { applyAdvice } from './ai/tactics';
+import { bossTraits } from './bossTraits';
 import { updateDoors } from './doors';
 import { movePlayer } from './movement';
 import { hearPlayerShots, hearPlayerSteps } from './noise';
@@ -51,6 +52,7 @@ export function createWorld(level: ParsedLevel, seed: number, loadout: Loadout):
     } else if (o.type === 'boss') {
       const boss = newEnemy(enemies.length, 'boss', o.x, o.y, FACING_ANGLE[o.facing], 'stand', []);
       boss.bossId = o.id;
+      boss.health = bossTraits(boss).health;
       boss.boss = { arena: { ...o.arena }, active: false, activeTick: 0, dogsOwed: 0, dogsReleased: 0, flankTick: 0 };
       enemies.push(boss);
     } else if (o.type === 'light') {

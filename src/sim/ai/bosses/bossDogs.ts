@@ -1,11 +1,9 @@
 import { DT } from '../../../core/fixedStep';
 import { angleTo } from '../../../core/math';
 import type { Vec2 } from '../../../core/math';
+import { bossTraits } from '../../bossTraits';
 import { newEnemy } from '../../enemy';
 import {
-  BOSS_DOG_INTERVAL,
-  BOSS_DOGS_ALIVE,
-  BOSS_DOGS_TOTAL,
   DOG_LURK_MAX,
   DOG_LURK_NEAR,
   DOG_SIDE,
@@ -26,8 +24,6 @@ import { hidden, stealthCost, stealthPath } from './stealth';
  * Nothing here draws an rng value.
  */
 
-/** Ticks between two periodic dog releases, counted from the activation tick. */
-const DOG_TICKS = Math.round(BOSS_DOG_INTERVAL / DT);
 /** Ticks a dog lurks at most. */
 const LURK_TICKS = Math.round(DOG_LURK_MAX / DT);
 
@@ -73,19 +69,23 @@ function lurkTile(world: World, b: Enemy, tile: Vec2, self?: Enemy): boolean {
 }
 
 /**
- * Dog release (R16d). Every DOG_TICKS after the activation tick one more dog falls due while fewer than
- * BOSS_DOGS_ALIVE of his are alive or owed (activation itself owes BOSS_DOGS_ALIVE). Owed dogs are released at once;
- * with no free tile they wait for a later tick. Never more than BOSS_DOGS_ALIVE alive, never more than BOSS_DOGS_TOTAL
- * in all. A dog appears on the free arena tile nearest the boss that it can lurk on (dogTile: hidden from the player),
- * or with no such tile on the free arena tile nearest him, as before AI stage B Task 5. It is a normal enemy in chase
- * (`owner` = the boss) that counts in `stats.enemies` and barks; it starts lurking (`lurk`, see lurkSpot).
+ * Dog release (R16d) by the `dogs` of the boss's traits; a boss without dogs releases none. Every `interval` seconds
+ * after the activation tick one more dog falls due while fewer than `alive` of his are alive or owed (activation itself
+ * owes `alive`). Owed dogs are released at once; with no free tile they wait for a later tick. Never more than `alive`
+ * alive, never more than `total` in all. A dog appears on the free arena tile nearest the boss that it can lurk on
+ * (dogTile: hidden from the player), or with no such tile on the free arena tile nearest him, as before AI stage B
+ * Task 5. It is a normal enemy in chase (`owner` = the boss) that counts in `stats.enemies` and barks; it starts
+ * lurking (`lurk`, see lurkSpot).
  */
 export function releaseDogs(world: World, b: Enemy, s: BossState): void {
+  const { dogs } = bossTraits(b);
+  if (!dogs) return;
+  const every = Math.round(dogs.interval / DT);
   const alive = (): number => world.enemies.filter((e) => e.owner === b.id && e.state !== 'dead').length;
   const since = world.tick - s.activeTick;
-  if (since > 0 && since % DOG_TICKS === 0 && alive() + s.dogsOwed < BOSS_DOGS_ALIVE) s.dogsOwed++;
+  if (since > 0 && since % every === 0 && alive() + s.dogsOwed < dogs.alive) s.dogsOwed++;
   while (s.dogsOwed > 0) {
-    if (s.dogsReleased >= BOSS_DOGS_TOTAL || alive() >= BOSS_DOGS_ALIVE) {
+    if (s.dogsReleased >= dogs.total || alive() >= dogs.alive) {
       s.dogsOwed = 0;
       return;
     }

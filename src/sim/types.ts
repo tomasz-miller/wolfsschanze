@@ -1,7 +1,7 @@
 import type { Vec2 } from '../core/math';
 import type { Rng } from '../core/rng';
 import type { Grid } from '../level/grid';
-import type { EnemyKind, PickupKind } from '../level/types';
+import type { BossId, EnemyKind, PickupKind } from '../level/types';
 import type { ParsedLevel } from '../level/parse';
 
 export type WeaponId = 'knife' | 'pistol' | 'lmg' | 'hmg';
@@ -149,7 +149,8 @@ export interface Enemy {
   shots: number;
   /** Id of the alert partner. */
   partner?: number;
-  bossId?: 'ratzenhuber';
+  /** Boss only: which boss he is; read through bossIdOf (sim/bossTraits.ts), where a missing id means Ratzenhuber. */
+  bossId?: BossId;
   /** Seconds until the next path search is allowed. */
   repath: number;
   /** Seconds this enemy has been held up by another enemy. */
