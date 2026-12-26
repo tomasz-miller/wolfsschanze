@@ -5,6 +5,7 @@ import type { Vec2 } from '../../core/math';
 import { LEN_EPS, alarmRoute, alarmTouch, reachesAlarmSwitch, touchesAlarmSwitch, triggerAlarm } from '../alarm';
 import type { AlarmRoute } from '../alarm';
 import { doorAt, isPassable, openDoor } from '../doors';
+import { traitsOf } from '../enemyTraits';
 import { flood } from '../flood';
 import { moveEnemyBy } from '../movement';
 import {
@@ -12,7 +13,6 @@ import {
   BLOCKED_REPATH_TIME,
   DOG_MELEE_RANGE,
   ENEMY_RADIUS,
-  ENEMY_RUN_SPEED,
   ENEMY_SPEED,
   GIVE_WAY_TIME,
   MAX_PATH_NODES,
@@ -177,14 +177,15 @@ function noteMove(e: Enemy, from: Vec2): void {
 }
 
 /**
- * Movement speed of `e` in tiles per second: a guard or soldier runs (ENEMY_RUN_SPEED) in chase, while running for the
- * alarm and under any squad order; everything else, dogs and the boss included, walks at ENEMY_SPEED.
+ * Movement speed of `e` in tiles per second: a kind with a `runSpeed` runs in chase, while running for the alarm and
+ * under any squad order; everything else, dogs and the boss included, walks at ENEMY_SPEED.
  */
 export function enemySpeed(e: Enemy): number {
-  if ((e.kind === 'guard' || e.kind === 'soldier') && (e.state === 'chase' || e.state === 'runToAlarm' || e.order)) {
-    return ENEMY_RUN_SPEED[e.kind];
+  const traits = traitsOf(e.kind);
+  if (traits?.runSpeed !== undefined && (e.state === 'chase' || e.state === 'runToAlarm' || e.order)) {
+    return traits.runSpeed;
   }
-  return ENEMY_SPEED[e.kind];
+  return traits?.speed ?? ENEMY_SPEED.boss;
 }
 
 /**
@@ -388,9 +389,9 @@ function runnerActive(world: World): boolean {
   return world.enemies.some((x) => x.state === 'runToAlarm' || (x.state === 'pain' && x.runTo !== undefined));
 }
 
-/** True if `e` may run for the alarm (R13c): the alarm is off, it is a guard or a soldier, and the runner slot is free. */
+/** True if `e` may run for the alarm (R13c): the alarm is off, its kind `raisesAlarm`, and the runner slot is free. */
 function mayRunForAlarm(world: World, e: Enemy): boolean {
-  if (world.alarm.active || (e.kind !== 'guard' && e.kind !== 'soldier')) return false;
+  if (world.alarm.active || !traitsOf(e.kind)?.raisesAlarm) return false;
   return !runnerActive(world);
 }
 
@@ -544,12 +545,12 @@ function chase(world: World, e: Enemy): void {
 }
 
 /**
- * True if `e` fights from cover in chase (AI stage B): a guard or soldier with no squad order, with a `push` that is not
- * reckless (aggression below 2), or with a `raiseAlarm` (until it is resolved). fallBack, flank and ambush walk to their
+ * True if `e` fights from cover in chase (AI stage B): its kind `takesCover` and it has no squad order, a `push` that is
+ * not reckless (aggression below 2), or a `raiseAlarm` (until it is resolved). fallBack, flank and ambush walk to their
  * own target and a reckless push presses on, so they never take cover; dogs and the boss never do.
  */
 export function usesCover(e: Enemy): boolean {
-  if (e.kind !== 'guard' && e.kind !== 'soldier') return false;
+  if (!traitsOf(e.kind)?.takesCover) return false;
   const o = e.order;
   return o === undefined || (o.kind === 'push' && o.aggression < 2) || o.kind === 'raiseAlarm';
 }

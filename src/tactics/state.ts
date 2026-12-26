@@ -2,6 +2,7 @@ import { DT } from '../core/fixedStep';
 import type { Vec2 } from '../core/math';
 import { alarmRoute } from '../sim/alarm';
 import { doorAt } from '../sim/doors';
+import { traitsOf } from '../sim/enemyTraits';
 import { flood } from '../sim/flood';
 import { isWalkable } from '../sim/ai/pathfind';
 import { canSee } from '../sim/ai/perception';
@@ -151,8 +152,8 @@ function stepsToSwitch(world: World, from: readonly Enemy[], fronts: readonly nu
   return best;
 }
 
-/** Only guards and soldiers run for the alarm (mayRunForAlarm in sim/ai/fsm.ts). */
-const mayRun = (e: Enemy): boolean => e.kind === 'guard' || e.kind === 'soldier';
+/** Only a kind that `raisesAlarm` runs for the alarm (mayRunForAlarm in sim/ai/fsm.ts). */
+const mayRun = (e: Enemy): boolean => traitsOf(e.kind)?.raisesAlarm === true;
 
 /** True while some enemy holds the single runner slot: the same check as runnerActive in sim/ai/fsm.ts. */
 const runnerActive = (world: World): boolean =>
