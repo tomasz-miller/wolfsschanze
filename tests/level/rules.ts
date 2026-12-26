@@ -104,7 +104,7 @@ export function loneEnemies(l: ParsedLevel): string[] {
 }
 
 /**
- * The tiles the player can get to in the end: pushwalls are open except the one at `shut`, a locked door opens once its
+ * The tiles the player can get to in the end: pushwalls are open, the tile `shut` is not, a locked door opens once its
  * key can be reached, a tile with solid decor is blocked, as in validateLevel.
  */
 function playerReach(world: World, start: Vec2, shut?: Vec2): (p: Vec2) => boolean {
@@ -127,46 +127,78 @@ function playerReach(world: World, start: Vec2, shut?: Vec2): (p: Vec2) => boole
   }
 }
 
+/** One way the player can push a wall: the tile he stands on, the direction, and the free tiles in a row behind it. */
+interface Push {
+  from: Vec2;
+  dx: number;
+  dy: number;
+  free: number;
+}
+
 /**
- * Pushwalls without two free tiles behind them. A push from a neighbouring tile moves the block straight away from the
- * player (sim/use.ts), so each of the four sides he can get to while this wall is shut is checked, and each must do: he
- * may push from any of them. Free is what the sim lets the block slide into (floor, no enemy at level start), and no
- * solid decor, which it would slide through.
+ * Every way to push `wall`. A push from a neighbouring tile moves the block straight away from the player (sim/use.ts),
+ * so it is one for each of the four sides he can get to while this wall is shut. Free is what the sim lets the block
+ * slide into (floor, no enemy at level start), and no solid decor, which it would slide through.
  */
+function pushes(world: World, start: Vec2, wall: Vec2): Push[] {
+  const reached = playerReach(world, start, wall);
+  const out: Push[] = [];
+  for (const [dx, dy] of SIDES) {
+    const from = { x: wall.x - dx, y: wall.y - dy };
+    if (!reached(from)) continue;
+    // He stands where he pushes from, not on the start tile, which may lie behind the wall.
+    world.player.pos = { x: from.x + 0.5, y: from.y + 0.5 };
+    let free = 0;
+    while (free < PUSHWALL_DISTANCE) {
+      const x = wall.x + dx * (free + 1);
+      const y = wall.y + dy * (free + 1);
+      if (!isTileFreeForPushwall(world, x, y) || isDecorOnlyTile(world, x, y)) break;
+      free++;
+    }
+    out.push({ from, dx, dy, free });
+  }
+  return out;
+}
+
+/** Pushwalls without two free tiles behind them, from any side: the player may push from each he can get to. */
 export function shortPushwalls(l: ParsedLevel): string[] {
   const out: string[] = [];
   const world = worldOf(l);
   const start = world.player.pos;
   for (const wall of world.pushwalls) {
-    const reached = playerReach(world, start, wall);
-    let pushable = false;
-    for (const [dx, dy] of SIDES) {
-      const from = { x: wall.x - dx, y: wall.y - dy };
-      if (!reached(from)) continue;
-      pushable = true;
-      // He stands where he pushes from, not on the start tile, which may lie behind the wall.
-      world.player.pos = { x: from.x + 0.5, y: from.y + 0.5 };
-      let free = 0;
-      while (free < PUSHWALL_DISTANCE) {
-        const x = wall.x + dx * (free + 1);
-        const y = wall.y + dy * (free + 1);
-        if (!isTileFreeForPushwall(world, x, y) || isDecorOnlyTile(world, x, y)) break;
-        free++;
-      }
-      if (free < PUSHWALL_DISTANCE) {
-        out.push(`${at(wall)} pushed from ${at(from)}: free tiles behind it: ${free}, needs ${PUSHWALL_DISTANCE}`);
-      }
+    const ways = pushes(world, start, wall);
+    if (ways.length === 0) out.push(`${at(wall)} cannot be pushed from any side`);
+    for (const { from, free } of ways) {
+      if (free >= PUSHWALL_DISTANCE) continue;
+      out.push(`${at(wall)} pushed from ${at(from)}: free tiles behind it: ${free}, needs ${PUSHWALL_DISTANCE}`);
     }
-    if (!pushable) out.push(`${at(wall)} cannot be pushed from any side`);
   }
   return out;
 }
 
-/** Pickups the player can never get to, a key behind its own door included; pushwalls count as a way through. */
+/**
+ * Pickups the player can never get to, a key behind its own door included; pushwalls count as a way through. Then those
+ * he loses by a push: the block stays on the tile it comes to rest on, and what he cannot get to from where he pushed
+ * is cut off. Nothing counts as taken before the push, keys included. One wall at a time; a push with too little room
+ * is left to shortPushwalls.
+ */
 export function unreachablePickups(l: ParsedLevel): string[] {
   const world = worldOf(l);
-  const reached = playerReach(world, world.player.pos);
-  return world.pickups.filter((o) => !reached(o.pos)).map((o) => `${o.kind} ${at(o.pos)}`);
+  const start = world.player.pos;
+  const name = (o: World['pickups'][number]): string => `${o.kind} ${at(o.pos)}`;
+  const reached = playerReach(world, start);
+  const out = world.pickups.filter((o) => !reached(o.pos)).map(name);
+  const reachable = world.pickups.filter((o) => reached(o.pos));
+  for (const wall of world.pushwalls) {
+    for (const { from, dx, dy, free } of pushes(world, start, wall)) {
+      if (free < PUSHWALL_DISTANCE) continue;
+      const rest = { x: wall.x + dx * PUSHWALL_DISTANCE, y: wall.y + dy * PUSHWALL_DISTANCE };
+      const after = playerReach(world, from, rest);
+      const lost = reachable.filter((o) => !after(o.pos));
+      out.push(...lost.map((o) => `${name(o)} cut off by the pushwall ${at(wall)} pushed from ${at(from)}`));
+    }
+  }
+  return out;
 }
 
 /** What each roll of the lmg does at SHOT_DIST, all equally likely: rollDamage in sim/weapons.ts (a test compares). */

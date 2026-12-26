@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAMPAIGN } from '../../src/level/levels';
 import { parseLevel, type ParsedLevel } from '../../src/level/parse';
 import type { EnemyKind, LevelObject, PickupKind } from '../../src/level/types';
-import { createWorld, DEFAULT_LOADOUT, IDLE } from '../../src/sim/world';
+import { createWorld, DEFAULT_LOADOUT, IDLE, step } from '../../src/sim/world';
 import { updatePlayerWeapon } from '../../src/sim/weapons';
 import {
   ammoBalance,
@@ -146,6 +146,43 @@ describe('unreachablePickups', () => {
     // One key in the open frees the other.
     const open = [pickup('ironKey', 1.5, 2.5), pickup('brassKey', 2.5), pickup('ammo', 5.5, 2.5)];
     expect(unreachablePickups(make(both, open, start))).toEqual([]);
+  });
+
+  it('reports a pickup under the block at rest or cut off by it, as in the sim', () => {
+    const under = make(['######', '#.P..#', '######'], [pickup('ironKey', 4.5)]);
+    const behind = make(['#######', '#.P...#', '#######'], [pickup('ammo', 5.5)]);
+    expect(unreachablePickups(under)).toEqual(['ironKey (4.5,1.5) cut off by the pushwall (2,1) pushed from (1,1)']);
+    expect(unreachablePickups(behind)).toEqual(['ammo (5.5,1.5) cut off by the pushwall (2,1) pushed from (1,1)']);
+    // The tile the block only slides over is fine.
+    const passed = make(['######', '#.P..#', '######'], [pickup('ironKey', 3.5)]);
+    expect(unreachablePickups(passed)).toEqual([]);
+    for (const [l, taken] of [[under, false], [behind, false], [passed, true]] as const) {
+      const world = createWorld(l, 1, DEFAULT_LOADOUT);
+      step(world, { ...IDLE, use: true });
+      for (let i = 0; i < 240; i++) step(world, { ...IDLE, forward: 1 });
+      expect(world.pushwalls[0]!.done).toBe(true);
+      expect(world.pickups[0]!.taken).toBe(taken);
+    }
+  });
+
+  it('a way round the block at rest keeps a pickup reachable', () => {
+    expect(unreachablePickups(make(['#######', '#.P...#', '###...#', '#######'], [pickup('ammo', 5.5)]))).toEqual([]);
+  });
+
+  it('does not count on the player taking a pickup before he pushes', () => {
+    // The pocket (5,1) is open by the way round through row 3 until the block rests on (4,1).
+    const round = ['#######', '#.P...#', '#.##.##', '#....##', '#######'];
+    expect(unreachablePickups(make(round, [pickup('ammo', 5.5)]))).toEqual([
+      'ammo (5.5,1.5) cut off by the pushwall (2,1) pushed from (1,1)',
+    ]);
+  });
+
+  it('a key cut off by the block takes what lies behind its door with it', () => {
+    const l = make(['########', '#.I.P..#', '########'], [pickup('medkit', 1.5), pickup('ironKey', 6.5)], { x: 3.5, y: 1.5 });
+    expect(unreachablePickups(l)).toEqual([
+      'medkit (1.5,1.5) cut off by the pushwall (4,1) pushed from (3,1)',
+      'ironKey (6.5,1.5) cut off by the pushwall (4,1) pushed from (3,1)',
+    ]);
   });
 });
 
