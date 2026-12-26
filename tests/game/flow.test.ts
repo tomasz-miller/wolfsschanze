@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { lockGranted, loopChange, screenChange, type Effect } from '../../src/game/flow';
-import type { UiAction } from '../../src/ui/menu';
+import { framesShown, lockGranted, loopChange, screenChange, shouldPrepare, type Effect } from '../../src/game/flow';
+import { DEFAULT_OPTIONS } from '../../src/game/options';
+import { leavePlay, progress } from '../../src/game/progress';
+import { loadSave } from '../../src/game/save';
+import { createSession, type Session } from '../../src/game/session';
+import { BOSS_ARENA_LEVEL } from '../../src/level/levels';
+import type { LevelSource } from '../../src/level/types';
+import { memoryStore } from '../../src/platform/storage';
+import { enterScreen, initialUi, layoutItems, uiKey, type UiAction, type UiState } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
+import { EPILOGUE, LEVEL_PAGES, PROLOGUE, type StoryRun } from '../../src/ui/story';
 
 const fx = (prev: Screen, next: Screen, action: UiAction | null = null): Effect[] => screenChange(prev, next, action);
 
@@ -18,6 +26,14 @@ describe('screenChange: what the game does on each input result', () => {
   it('death restarts and the summary goes to the next level, both resetting; the lock they kept is asked for again', () => {
     expect(fx('dead', 'playing', 'anyKey')).toEqual(['restartLevel', 'resetLevel', 'blur', 'requestLock']);
     expect(fx('summary', 'playing', 'anyKey')).toEqual(['nextLevel', 'resetLevel', 'blur', 'requestLock']);
+  });
+
+  it('the summary of the last level ends the episode: the save goes first, then the session, then the title rereads it', () => {
+    expect(fx('summary', 'title', 'anyKey')).toEqual(['nextLevel', 'resetLevel', 'dropSession', 'refreshSave', 'exitLock']);
+  });
+
+  it('a story that leads to the title drops the session, without a reset', () => {
+    expect(fx('intro', 'title', 'anyKey')).toEqual(['dropSession', 'refreshSave', 'exitLock']);
   });
 
   it('leaving play drops held input and freezes the frame; the pause releases the lock, death and summary keep it', () => {
@@ -65,6 +81,48 @@ describe('screenChange: what the game does on each input result', () => {
   });
 });
 
+describe('the end of the episode', () => {
+  /** Plays level `from` of `levels` to its lift and presses a key on the summary, running the effects as game.ts does. */
+  function finish(levels: LevelSource[], from: number) {
+    const store = memoryStore();
+    const saved = () => loadSave(store, levels.length);
+    let session: Session | null = createSession(
+      levels,
+      store,
+      { version: 1, levelIndex: from, loadout: { health: 90, ammo: 40, weapons: ['knife', 'pistol'], current: 'pistol' } },
+      1,
+    );
+    const title = initialUi({ ...DEFAULT_OPTIONS }, true, 0, progress(levels, store, null).runs);
+    session.world.status = 'complete';
+    const summary = leavePlay(enterScreen(title, 'playing', 0), 'levelComplete', 1, progress(levels, store, session));
+    const onSummary = saved();
+    const r = uiKey(summary, 'Enter', false, 2);
+    let ui: UiState = r.ui;
+    for (const e of screenChange('summary', ui.screen, r.action)) {
+      if (e === 'nextLevel') session?.nextLevel();
+      else if (e === 'dropSession') session = null;
+      else if (e === 'refreshSave') ui = { ...ui, ...progress(levels, store, session) };
+    }
+    return { ui, session: session as Session | null, onSummary, saved: saved() };
+  }
+
+  it('after the end the title has no Continue', () => {
+    const end = finish([BOSS_ARENA_LEVEL, BOSS_ARENA_LEVEL], 1);
+    expect(end.onSummary?.levelIndex).toBe(1); // closing the tab on the summary loses nothing
+    expect(end.ui.screen).toBe('title');
+    expect(layoutItems(end.ui).map((i) => i.id)).toEqual(['newGame', 'options', 'preview']);
+    expect(end.saved).toBeNull();
+    expect(end.session).toBeNull();
+  });
+
+  it('a level with another after it goes on into play and saves', () => {
+    const next = finish([BOSS_ARENA_LEVEL, BOSS_ARENA_LEVEL], 0);
+    expect(next.ui.screen).toBe('playing');
+    expect(next.session?.levelIndex).toBe(1);
+    expect(next.saved?.levelIndex).toBe(1);
+  });
+});
+
 describe('lockGranted', () => {
   it('playing starts the sim with fresh input; death and summary keep it; any other screen releases a late grant', () => {
     expect(lockGranted('playing')).toEqual(['blur']);
@@ -97,5 +155,83 @@ describe('loopChange: the siren sounds only while playing', () => {
         else expect(e, `${p}->${n}`).toEqual([n === 'playing' ? 'resumeLoops' : 'muteLoops']);
       }
     }
+  });
+});
+
+describe('shouldPrepare: the lamps are baked while a story page is open', () => {
+  const intoPlay: StoryRun = { pages: [...PROLOGUE, LEVEL_PAGES.level1!], then: 'playing' };
+  const intoTitle: StoryRun = { pages: EPILOGUE, then: 'title' };
+  const on = (screen: Screen, run: StoryRun, page = 0): UiState => ({
+    ...enterScreen(initialUi({ ...DEFAULT_OPTIONS }, false, 0), screen, 0),
+    story: { run, page },
+  });
+
+  it('prepares from the second frame of the first page that leads to play', () => {
+    for (const frames of [2, 3, 500]) expect(shouldPrepare(on('intro', intoPlay), frames), `${frames}`).toBe(true);
+    expect(shouldPrepare(on('intro', intoPlay, 3), 2)).toBe(true);
+    expect(shouldPrepare(on('intro', { pages: [LEVEL_PAGES.level1!], then: 'playing' }), 2)).toBe(true);
+  });
+
+  it('not on the first frame, not for the epilogue, not on other screens', () => {
+    for (const frames of [0, 1]) expect(shouldPrepare(on('intro', intoPlay), frames), `${frames}`).toBe(false);
+    for (const frames of [1, 2, 500]) expect(shouldPrepare(on('intro', intoTitle), frames), `${frames}`).toBe(false);
+    for (const s of ['title', 'playing', 'paused', 'dead', 'summary', 'options'] as const) {
+      expect(shouldPrepare(on(s, intoPlay), 500), s).toBe(false);
+    }
+  });
+});
+
+describe('framesShown: frames drawn since the screen opened', () => {
+  /** The screens and the frame count as game.ts keeps them: `key` applies an input, `draw` counts a frame. */
+  function game() {
+    const levels = [{ ...BOSS_ARENA_LEVEL, id: 'level1' }];
+    let ui: UiState = initialUi({ ...DEFAULT_OPTIONS }, false, 0, progress(levels, memoryStore(), null).runs);
+    let frames = 0;
+    let now = 0;
+    const go = (next: UiState): void => {
+      frames = framesShown(frames, ui.screen, next.screen);
+      ui = next;
+    };
+    return {
+      key: (code: string): void => go(uiKey(ui, code, false, (now += 1)).ui),
+      leave: (): void => go(leavePlay(ui, 'esc', (now += 1), { hasSave: false, runs: ui.runs })),
+      draw: (): void => void frames++,
+      state: () => ({ screen: ui.screen, page: ui.story.page, frames, prepare: shouldPrepare(ui, frames) }),
+    };
+  }
+
+  it('turning a page keeps the count', () => {
+    const g = game();
+    g.key('Enter');
+    g.draw();
+    expect(g.state()).toEqual({ screen: 'intro', page: 0, frames: 1, prepare: false });
+    g.key('Space');
+    expect(g.state()).toEqual({ screen: 'intro', page: 1, frames: 1, prepare: false });
+    g.draw();
+    expect(g.state()).toMatchObject({ frames: 2, prepare: true });
+  });
+
+  it('a second New Game counts from its own first frame', () => {
+    const g = game();
+    g.draw();
+    g.draw();
+    g.key('Enter');
+    expect(g.state()).toMatchObject({ screen: 'intro', frames: 0 });
+    for (let i = 0; i < 5; i++) g.draw();
+    g.key('Escape');
+    expect(g.state()).toMatchObject({ screen: 'playing', frames: 0 });
+    for (let i = 0; i < 5; i++) g.draw();
+    g.leave();
+    g.draw();
+    g.key('ArrowUp'); // wraps to Quit to title
+    g.key('Enter');
+    expect(g.state()).toMatchObject({ screen: 'title', frames: 0 });
+    for (let i = 0; i < 5; i++) g.draw();
+    g.key('Enter');
+    expect(g.state()).toEqual({ screen: 'intro', page: 0, frames: 0, prepare: false });
+    g.draw();
+    expect(g.state().prepare).toBe(false);
+    g.draw();
+    expect(g.state().prepare).toBe(true);
   });
 });

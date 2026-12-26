@@ -1,13 +1,11 @@
 import { DT } from '../../core/fixedStep';
 import { angleTo } from '../../core/math';
+import { bossTraits } from '../bossTraits';
+import { ENEMY_TRAITS, traitsOf } from '../enemyTraits';
+import type { EnemyTraits } from '../enemyTraits';
 import {
   AIM_TIME,
-  BOSS_PISTOL,
-  DOG_BITE_COOLDOWN,
-  ENEMY_AMMO_DROP,
   ENEMY_ATTACK_RANGE,
-  ENEMY_DAMAGE,
-  GUARD_COOLDOWN,
   HIT_CHANCE,
   PAIN_CHANCE,
   PAIN_TIME,
@@ -22,10 +20,10 @@ const TIME_EPS = 1e-9;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-/** Chance that an enemy shot from `dist` tiles hits the player (R12b). */
-export function hitChance(dist: number, playerMoving: boolean): number {
+/** Chance that an enemy shot from `dist` tiles hits the player (R12b); `bonus` (a kind's `hitBonus`) comes before the clamp. */
+export function hitChance(dist: number, playerMoving: boolean, bonus = 0): number {
   const c = HIT_CHANCE;
-  return clamp(c.base - dist * c.perTile - (playerMoving ? c.moving : 0), c.min, c.max);
+  return clamp(c.base - dist * c.perTile - (playerMoving ? c.moving : 0) + bonus, c.min, c.max);
 }
 
 /** Integer damage from an inclusive [min, max] range, drawn with the world rng. */
@@ -51,8 +49,8 @@ export function damagePlayer(world: World, dmg: number, by?: number): void {
 }
 
 /**
- * Damages enemy `id` (R12a, R12e). A lethal hit kills it once: `death`, one counted kill and, from a guard or a
- * soldier, an ammo pickup of ENEMY_AMMO_DROP rounds where it fell (Task 14 hands them out); `deathTick` records the
+ * Damages enemy `id` (R12a, R12e). A lethal hit kills it once: `death`, one counted kill and, from a kind with an
+ * `ammoDrop`, an ammo pickup of that many rounds where it fell (Task 14 hands them out); `deathTick` records the
  * tick. A non-lethal hit puts it in pain with PAIN_CHANCE (interrupting an attack); otherwise an enemy that was not yet
  * fighting (on duty, see isOnDuty, or searching or alerted) starts chasing the player at once. Either way it learns
  * where the player is. A runner for the alarm keeps running: pain only holds it up for PAIN_TIME (see updatePain), and
@@ -73,8 +71,9 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
     e.path = [];
     world.events.push({ t: 'death', enemy: e.id });
     world.stats.kills++;
-    if (e.kind === 'guard' || e.kind === 'soldier') {
-      world.pickups.push({ kind: 'ammo', pos: { x: e.pos.x, y: e.pos.y }, taken: false, amount: ENEMY_AMMO_DROP });
+    const drop = traitsOf(e.kind)?.ammoDrop ?? 0;
+    if (drop > 0) {
+      world.pickups.push({ kind: 'ammo', pos: { x: e.pos.x, y: e.pos.y }, taken: false, amount: drop });
     }
     if (e.kind === 'boss') world.events.push({ t: 'bossDown' });
     if (e.boss) {
@@ -107,9 +106,10 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
 }
 
 /**
- * One attack of `e` on the player, with no range or sight checks (the callers make them). A guard or a soldier fires
- * one shot (a `shot` event, then a hit roll with hitChance); a dog bites, which always hits. Damage per ENEMY_DAMAGE.
- * The boss fires his pistol like a guard, with BOSS_PISTOL damage (R16b). A hit names `e` as its `by`.
+ * One attack of `e` on the player, with no range or sight checks (the callers make them). An enemy with a gun fires
+ * one shot (a `shot` event, then a hit roll with hitChance); a bite always hits. Weapon, damage and hit bonus per
+ * ENEMY_TRAITS.
+ * A boss fires his pistol like a guard, with the damage of his bossTraits (R16b). A hit names `e` as its `by`.
  * Either way `lastShotTick` records the tick for the renderer's fire frame.
  */
 export function enemyAttack(world: World, e: Enemy): void {
@@ -117,19 +117,20 @@ export function enemyAttack(world: World, e: Enemy): void {
   if (world.status !== 'playing') return;
   const p = world.player;
   e.lastShotTick = world.tick;
-  if (e.kind === 'dog') {
-    damagePlayer(world, rollDamage(world, ENEMY_DAMAGE.dog), e.id);
+  // A boss has no row in ENEMY_TRAITS: he fires the pistol of his bossTraits, with no hit bonus.
+  const { attack, damage, hitBonus } = traitsOf(e.kind) ?? { attack: 'pistol', damage: bossTraits(e).pistol.dmg, hitBonus: 0 };
+  if (attack === 'bite') {
+    damagePlayer(world, rollDamage(world, damage), e.id);
     return;
   }
   world.events.push({
     t: 'shot',
     by: e.id,
-    weapon: e.kind === 'soldier' ? 'lmg' : 'pistol',
+    weapon: attack,
     pos: { x: e.pos.x, y: e.pos.y },
   });
   const d = Math.hypot(p.pos.x - e.pos.x, p.pos.y - e.pos.y);
-  const dmg = e.kind === 'boss' ? BOSS_PISTOL.dmg : ENEMY_DAMAGE[e.kind];
-  if (world.rng.next() < hitChance(d, p.moved)) damagePlayer(world, rollDamage(world, dmg), e.id);
+  if (world.rng.next() < hitChance(d, p.moved, hitBonus)) damagePlayer(world, rollDamage(world, damage), e.id);
 }
 
 /** True if the enemy's attack cooldown has run out. */
@@ -137,26 +138,32 @@ export function attackReady(e: Enemy): boolean {
   return e.cooldown <= TIME_EPS;
 }
 
+/** The cooldown of an attack that starts now: a range draws exactly one rng value, a number none. */
+function attackCooldown(world: World, { cooldown }: EnemyTraits): number {
+  return typeof cooldown === 'number' ? cooldown : world.rng.range(cooldown[0], cooldown[1]);
+}
+
 /**
- * Called by chase for a guard or a soldier that sees the player (R12b): with the cooldown ready and the player within
+ * Called by chase for an enemy that sees the player (R12b): with the cooldown ready and the player within
  * ENEMY_ATTACK_RANGE it stops and starts an attack. The cooldown is set when the attack starts, so attacks start one
- * cooldown apart: GUARD_COOLDOWN drawn with the rng for a guard, SOLDIER_BURST.every for a soldier. Returns true when
- * an attack started. The boss never comes here: he shoots on the move (shoot in bosses/ratzenhuber.ts).
+ * cooldown apart (attackCooldown). Returns true when an attack started; never for a biter (dogBite) or for the boss,
+ * who shoots on the move (shoot in bosses/ratzenhuber.ts).
  */
 export function tryStartAttack(world: World, e: Enemy): boolean {
-  if (e.kind === 'dog' || !attackReady(e)) return false;
+  const traits = traitsOf(e.kind);
+  if (!traits || traits.attack === 'bite' || !attackReady(e)) return false;
   const p = world.player.pos;
   if (Math.hypot(p.x - e.pos.x, p.y - e.pos.y) > ENEMY_ATTACK_RANGE) return false;
   setState(e, 'attack');
   e.angle = angleTo(e.pos, p);
   e.shots = 0;
-  e.cooldown = e.kind === 'soldier' ? SOLDIER_BURST.every : world.rng.range(GUARD_COOLDOWN[0], GUARD_COOLDOWN[1]);
+  e.cooldown = attackCooldown(world, traits);
   return true;
 }
 
 /**
  * Attack state tick: the enemy stands still and faces the player while it has line of sight. AIM_TIME after the
- * attack started it fires; a soldier fires SOLDIER_BURST.shots shots SOLDIER_BURST.gap apart. Without line of sight
+ * attack started it fires; a kind with more `shots` fires them SOLDIER_BURST.gap apart. Without line of sight
  * when a shot is due it does not fire and goes back to chase, as it does after the last shot.
  */
 export function updateAttack(world: World, e: Enemy): void {
@@ -175,15 +182,14 @@ export function updateAttack(world: World, e: Enemy): void {
   }
   enemyAttack(world, e);
   e.shots++;
-  const shots = e.kind === 'soldier' ? SOLDIER_BURST.shots : 1;
-  if (e.shots >= shots) startChase(e);
+  if (e.shots >= (traitsOf(e.kind)?.shots ?? 1)) startChase(e);
 }
 
 /** A dog in bite range with line of sight bites whenever its cooldown is ready (R12c). */
 export function dogBite(world: World, e: Enemy): void {
   if (!attackReady(e)) return;
   enemyAttack(world, e);
-  e.cooldown = DOG_BITE_COOLDOWN;
+  e.cooldown = attackCooldown(world, ENEMY_TRAITS.dog);
 }
 
 /**

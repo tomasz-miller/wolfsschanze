@@ -1,7 +1,7 @@
 import type { Vec2 } from '../core/math';
 import type { Rng } from '../core/rng';
 import type { Grid } from '../level/grid';
-import type { EnemyKind, PickupKind } from '../level/types';
+import type { BossId, EnemyKind, PickupKind } from '../level/types';
 import type { ParsedLevel } from '../level/parse';
 
 export type WeaponId = 'knife' | 'pistol' | 'lmg' | 'hmg';
@@ -149,7 +149,8 @@ export interface Enemy {
   shots: number;
   /** Id of the alert partner. */
   partner?: number;
-  bossId?: 'ratzenhuber';
+  /** Boss only: which boss he is; read through bossIdOf (sim/bossTraits.ts), where a missing id means Ratzenhuber. */
+  bossId?: BossId;
   /** Seconds until the next path search is allowed. */
   repath: number;
   /** Seconds this enemy has been held up by another enemy. */
@@ -245,7 +246,7 @@ export interface BossState {
   goal?: Vec2;
   /** World tick at which he started to aim his next shot; unset (never `undefined`-valued) when he is not aiming. */
   aimTick?: number;
-  /** Set (never `undefined`-valued) while his last plan has him run (BOSS_RUN_SPEED); unset, he walks. */
+  /** Set (never `undefined`-valued) while his last plan has him run (`runSpeed` of his bossTraits); unset, he walks. */
   run?: true;
   /**
    * Centre of the tile he hides on or runs to in the `hide` phase (bossMove.ts, AI stage B Task 5); unset (never

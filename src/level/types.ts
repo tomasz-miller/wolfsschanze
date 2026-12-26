@@ -22,7 +22,9 @@ export type WallTex =
   | 'alarmSwitch';
 
 export type Facing = 'N' | 'E' | 'S' | 'W';
-export type EnemyKind = 'guard' | 'soldier' | 'dog';
+export type EnemyKind = 'guard' | 'soldier' | 'dog' | 'officer';
+/** The bosses. A new one also needs a row in BOSS_TRAITS (sim/bossTraits.ts) and in BOSS_UPDATE (sim/ai/bosses). */
+export type BossId = 'ratzenhuber';
 export type PickupKind = 'medkit' | 'ration' | 'ammo' | 'lmg' | 'hmg' | 'brassKey' | 'ironKey';
 export type DecorSprite = 'table' | 'barrel' | 'locker' | 'bunk';
 
@@ -30,7 +32,7 @@ export type LevelObject =
   | { type: 'enemy'; kind: EnemyKind; x: number; y: number; facing: Facing; patrol?: Vec2[] }
   | {
       type: 'boss';
-      id: 'ratzenhuber';
+      id: BossId;
       x: number;
       y: number;
       facing: Facing;

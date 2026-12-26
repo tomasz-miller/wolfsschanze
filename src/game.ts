@@ -11,12 +11,22 @@ import { FlashTracker } from './render/lighting';
 import { MessageTracker } from './render/messages';
 import { drawFrameTime, drawScreen, drawTacticsHeader, type ScreenInfo } from './render/screens';
 import { createFootsteps, createWebAudioSink, routeEvents } from './audio/audioSystem';
+import { createEnemySteps } from './audio/enemySteps';
 import { CAMPAIGN } from './level/levels';
 import { devLevelsFromSearch } from './dev/level';
 import { loadoutFromSearch } from './dev/loadout';
 import { abArms, devCheat, devFlags, giveAll, sessionStoreFor, smoothFrameMs, toggleGod } from './game/dev';
-import { FROZEN_SCREENS, lockGranted, loopChange, screenChange, type Effect } from './game/flow';
+import {
+  FROZEN_SCREENS,
+  framesShown,
+  lockGranted,
+  loopChange,
+  screenChange,
+  shouldPrepare,
+  type Effect,
+} from './game/flow';
 import { loadOptions, saveOptions, type Options } from './game/options';
+import { leavePlay, progress } from './game/progress';
 import { loadSave } from './game/save';
 import { createSession, type Session } from './game/session';
 import { createTacticsHost } from './game/tactics';
@@ -34,17 +44,16 @@ import {
   statusMessage,
   telemetrySessionId,
 } from './tactics/telemetry';
-import { enterFromPlay, initialUi, uiKey, uiPointer, type UiResult, type UiState } from './ui/menu';
-import { nextScreen } from './ui/screens';
+import { initialUi, uiKey, uiPointer, type UiResult, type UiState } from './ui/menu';
 import { summaryRows } from './ui/summary';
 import { TEXT } from './ui/text';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement | null;
 if (!canvas) throw new Error('#game canvas not found');
 
-/** `?level=boss` plays the boss arena alone (Task 16); it can be combined with `?give=all`. */
+/** `?level=boss` plays the boss arena alone (Task 16), `?level=2` to `7` one campaign level; both go with `?give=all`. */
 const DEV_LEVELS = devLevelsFromSearch(window.location.search);
-/** Levels in play order: the campaign (level 1, Gatehouse), or the dev level of `?level=boss`. */
+/** Levels in play order: the campaign (level 1, Gatehouse), or the one level of `?level=`. */
 const LEVELS = DEV_LEVELS ?? CAMPAIGN;
 /** `?give=all` starts (and restarts) with every weapon and full ammo. */
 const requested = loadoutFromSearch(window.location.search);
@@ -63,31 +72,33 @@ function resize(): void {
 window.addEventListener('resize', resize);
 resize();
 
-// Options live in the real store, always. A `?give=all`, `?level=boss` or `?dev` session saves to (and Continue reads
-// from) a store that lives as long as the page, so neither a dev loadout nor a dev level reaches the player's autosave,
-// and a dev level never starts from it.
+// Options live in the real store, always. A `?give=all`, `?level=boss`, `?level=2` to `7` or `?dev` session saves to
+// (and Continue reads from) a store that lives as long as the page, so neither a dev loadout nor a dev level reaches the
+// player's autosave, and a dev level never starts from it.
 const store = browserStore();
 const sessionStore = sessionStoreFor(
   { loadout: DEV_LOADOUT !== undefined, levels: DEV_LEVELS !== undefined, dev: DEV },
   store,
   memoryStore(),
 );
-const hasSave = (): boolean => loadSave(sessionStore, LEVELS.length) !== null;
 
 const input = createInput(canvas);
 const renderer = new CanvasRenderer(canvas);
 const sink = createWebAudioSink();
 const footsteps = createFootsteps();
+const enemySteps = createEnemySteps();
 let flashes = new FlashTracker();
 let hits = new HitConfirm();
 let messages = new MessageTracker();
 let wince = new WinceTracker();
 /** Render time of the last frame: the clock messages and the wince run on (the sim step has none of its own). */
 let renderTime = 0;
-/** The play-through; created by New Game or Continue, dropped by Quit to title. */
+/** The play-through; created by New Game or Continue, dropped by Quit to title and at the end of the episode. */
 let session: Session | null = null;
 /** Set when a screen over a frozen frame opens: the next frame renders the world once more under it. */
 let freezeNext = false;
+/** Frames drawn since the current screen opened (`framesShown`). */
+let screenFrames = 0;
 /** Clock time (seconds, the render clock) Dąb's death was seen; drives the death camera. Null while alive. */
 let deathAt: number | null = null;
 /** Dev (F3): show the frame time, smoothed over the rendered frames. */
@@ -99,7 +110,8 @@ let showTacticsLog = false;
 
 /** Seconds on the clock the render time uses, for input event times. */
 const now = (): number => performance.now() / 1000;
-let ui: UiState = initialUi(loadOptions(store), hasSave(), now());
+const atBoot = progress(LEVELS, sessionStore, session);
+let ui: UiState = initialUi(loadOptions(store), atBoot.hasSave, now(), atBoot.runs);
 /**
  * Tactical AI: squad advice from the local decision server. With the option Off (the default) the advisor is never
  * enabled, so nothing touches the network; the same in dev sessions.
@@ -165,6 +177,7 @@ function resetLevelState(): void {
   wince = new WinceTracker();
   sink.loop('siren', false);
   footsteps.reset();
+  enemySteps.reset();
   deathAt = null;
   tactics.levelChanged();
   recorder?.endRun('abandoned');
@@ -198,7 +211,7 @@ function run(effects: readonly Effect[]): void {
         saveOptions(store, ui.options);
         break;
       case 'refreshSave':
-        ui = { ...ui, hasSave: hasSave() };
+        ui = { ...ui, ...progress(LEVELS, sessionStore, session) };
         break;
       case 'blur':
         input.onBlur();
@@ -226,20 +239,20 @@ function run(effects: readonly Effect[]): void {
 function apply(r: UiResult): void {
   const prev = ui.screen;
   ui = r.ui;
+  screenFrames = framesShown(screenFrames, prev, ui.screen);
   run([...screenChange(prev, ui.screen, r.action), ...loopChange(prev, ui.screen)]);
 }
 
 /**
  * The screen `ev` leads to from playing, at once (lock lost, blur, death, the elevator). Death starts the death camera;
- * its screen counts as appeared only when the camera is done (`enterFromPlay`).
+ * its screen counts as appeared only when the camera is done (`leavePlay`).
  */
 function leavePlaying(ev: 'esc' | 'died' | 'levelComplete'): void {
   if (ui.screen !== 'playing') return;
   const t = now();
-  const next = nextScreen('playing', ev);
-  if (next === 'dead') deathAt = t;
+  if (ev === 'died') deathAt = t;
   if (ev !== 'esc') recorder?.endRun(ev === 'died' ? 'died' : 'complete');
-  apply({ ui: enterFromPlay(ui, next, t), action: null });
+  apply({ ui: leavePlay(ui, ev, t, progress(LEVELS, sessionStore, session)), action: null });
 }
 
 /** Mouse position in framebuffer pixels. */
@@ -332,6 +345,7 @@ const loop = createGameLoop({
       const chosen = tacticsLog.track(events);
       recorder?.afterStep(events, world, chosen);
       footsteps.update(world, sink);
+      enemySteps.update(world, sink);
       tactics.afterStep(world);
     }
     if (world.status !== 'playing') leavePlaying(world.status === 'dead' ? 'died' : 'levelComplete');
@@ -361,6 +375,9 @@ const loop = createGameLoop({
       renderer.render(world, t, flashes.activeDynLights(world.tick), hits.sample(t), messages, wince.active(t), overlay);
       freezeNext = false;
     } else renderer.present(drawUi, overFrame);
+    screenFrames++;
+    // After the page is drawn, so nothing the bake does can keep it off the screen.
+    if (session && shouldPrepare(ui, screenFrames)) renderer.prepare(session.world.level);
   },
   isPaused: () => !(session && ui.screen === 'playing' && locked()),
 });

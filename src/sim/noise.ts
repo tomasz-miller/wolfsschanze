@@ -12,7 +12,7 @@ import type { Door, Enemy, WeaponId, World } from './types';
  * Sound passes a tile that is passable (isPassable: not solid, not under a moving pushwall, a door open at least
  * DOOR_PASSABLE_OPEN) unless it is a door that is closed or closing.
  */
-function carriesSound(world: World, x: number, y: number): boolean {
+export function carriesSound(world: World, x: number, y: number): boolean {
   if (!isPassable(world, x, y)) return false;
   if (world.grid.tile(x, y) === 'empty') return true;
   const d = doorAt(world, x, y);

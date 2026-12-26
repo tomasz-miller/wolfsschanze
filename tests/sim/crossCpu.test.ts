@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BOSS_ARENA_LEVEL } from '../../src/level/levels/bossArena';
-import { parseLevel } from '../../src/level/parse';
-import { damageEnemy } from '../../src/sim/ai/combat';
 import { hashWorld } from '../../src/sim/hash';
-import { DEFAULT_LOADOUT, IDLE, createWorld, step, takeEvents } from '../../src/sim/world';
-import { runVanilla } from './vanillaRun';
+import { DEFAULT_LOADOUT, IDLE } from '../../src/sim/world';
+import { runBossFight, runRatzenhuberFight, runVanilla } from './vanillaRun';
 
 /**
  * V8's Math.sin, Math.cos and Math.atan2 may differ in the last bit between CPUs (seen: arm64 and x64, the same Node),
@@ -33,14 +31,14 @@ interface Fs {
 
 /** 20 s against the active boss and his dogs, the player turning and walking all the time. */
 function bossFightHash(): string {
-  const w = createWorld(parseLevel(BOSS_ARENA_LEVEL), 5, DEFAULT_LOADOUT);
-  w.player.god = true;
-  w.player.pos = { x: 6.5, y: 4.5 };
-  damageEnemy(w, w.enemies.find((e) => e.kind === 'boss')!.id, 1);
-  for (let t = 0; t < 1200; t++) {
-    step(w, { ...IDLE, forward: t % 120 < 60 ? 1 : -1, turn: 0.013 });
-    takeEvents(w);
-  }
+  const w = runBossFight(BOSS_ARENA_LEVEL, {
+    seed: 5,
+    loadout: DEFAULT_LOADOUT,
+    player: { x: 6.5, y: 4.5 },
+    god: true,
+    ticks: 1200,
+    command: (_, t) => ({ ...IDLE, forward: t % 120 < 60 ? 1 : -1, turn: 0.013 }),
+  });
   return hashWorld(w);
 }
 
@@ -55,6 +53,12 @@ describe('the sim plays the same on every CPU', () => {
     const plain = bossFightHash();
     otherCpu();
     expect(bossFightHash()).toBe(plain);
+  });
+
+  it('the pinned Ratzenhuber fight: the same hash with another native trigonometry', () => {
+    const plain = hashWorld(runRatzenhuberFight());
+    otherCpu();
+    expect(hashWorld(runRatzenhuberFight())).toBe(plain);
   });
 
   // Math.hypot is a known exception: the same on every CPU in V8, but Firefox rounds it differently.

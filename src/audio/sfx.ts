@@ -21,6 +21,8 @@ export type SfxId =
   | 'siren'
   | 'switch'
   | 'step'
+  | 'enemyStep'
+  | 'pawStep'
   | 'elevator';
 
 /** Schedules one voice into `out` starting at `t0`. Peaks stay well below 1 per recipe. */
@@ -157,6 +159,23 @@ export const RECIPES: Record<SfxId, Recipe> = {
     const g = jitter(0.15);
     noiseBurst(c, o, t, { dur: 0.07, peak: 0.12 * g, filter: 'lowpass', freq: 700 * p, q: 0.5 });
     tone(c, o, t, { dur: 0.09, peak: 0.16 * g, freq: 85 * p, freqEnd: 50 * p });
+  },
+  // Enemy's nailed boot on concrete, harder and drier than the player's own step: a bright heel crack with a short
+  // knock, then the lighter sole 45 ms later. Fixed pitches only (no glides), nothing below 150 Hz; varied per step
+  // like the player's.
+  enemyStep: (c, o, t) => {
+    const p = jitter(0.08);
+    const g = jitter(0.15);
+    noiseBurst(c, o, t, { dur: 0.035, peak: 0.3 * g, attack: 0.001, filter: 'bandpass', freq: 2200 * p, q: 1 });
+    tone(c, o, t, { dur: 0.045, peak: 0.12 * g, type: 'triangle', freq: 190 * p, attack: 0.002 });
+    noiseBurst(c, o, t, { dur: 0.03, peak: 0.14 * g, attack: 0.001, filter: 'bandpass', freq: 1500 * p, q: 1, delay: 0.045 });
+  },
+  // Dog's paw: two quick light claw clicks, no thud.
+  pawStep: (c, o, t) => {
+    const p = jitter(0.1);
+    const g = jitter(0.2);
+    noiseBurst(c, o, t, { dur: 0.014, peak: 0.3 * g, attack: 0.001, filter: 'bandpass', freq: 3800 * p, q: 1.5 });
+    noiseBurst(c, o, t, { dur: 0.012, peak: 0.2 * g, attack: 0.001, filter: 'bandpass', freq: 4600 * p, q: 1.5, delay: 0.028 });
   },
   // Elevator: latch clank with an inharmonic metallic ring, a gate clank, a steady
   // motor/cable whirr (no pitch glide), then an arrival ding.

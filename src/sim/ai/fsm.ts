@@ -4,7 +4,9 @@ import { atan2 } from '../../core/trig';
 import type { Vec2 } from '../../core/math';
 import { LEN_EPS, alarmRoute, alarmTouch, reachesAlarmSwitch, touchesAlarmSwitch, triggerAlarm } from '../alarm';
 import type { AlarmRoute } from '../alarm';
+import { bossIdOf, bossTraits } from '../bossTraits';
 import { doorAt, isPassable, openDoor } from '../doors';
+import { traitsOf } from '../enemyTraits';
 import { flood } from '../flood';
 import { moveEnemyBy } from '../movement';
 import {
@@ -12,8 +14,6 @@ import {
   BLOCKED_REPATH_TIME,
   DOG_MELEE_RANGE,
   ENEMY_RADIUS,
-  ENEMY_RUN_SPEED,
-  ENEMY_SPEED,
   GIVE_WAY_TIME,
   MAX_PATH_NODES,
   PARTNER_DIST,
@@ -25,8 +25,8 @@ import {
   SEARCH_TURN_SPEED,
 } from '../tuning';
 import type { ActiveOrder, Enemy, World } from '../types';
+import { BOSS_UPDATE } from './bosses';
 import { lurkSpot, makeWay, packOwner, packRoute } from './bosses/bossDogs';
-import { updateRatzenhuber } from './bosses/ratzenhuber';
 import { attackReady, dogBite, tryStartAttack, updateAttack, updatePain } from './combat';
 import { coverSpot } from './cover';
 import { findPath, isDecorOnlyTile, isWalkable } from './pathfind';
@@ -177,14 +177,15 @@ function noteMove(e: Enemy, from: Vec2): void {
 }
 
 /**
- * Movement speed of `e` in tiles per second: a guard or soldier runs (ENEMY_RUN_SPEED) in chase, while running for the
- * alarm and under any squad order; everything else, dogs and the boss included, walks at ENEMY_SPEED.
+ * Movement speed of `e` in tiles per second: a kind with a `runSpeed` runs in chase, while running for the alarm and
+ * under any squad order; everything else, dogs included, walks at its `speed`, a boss at that of his bossTraits.
  */
 export function enemySpeed(e: Enemy): number {
-  if ((e.kind === 'guard' || e.kind === 'soldier') && (e.state === 'chase' || e.state === 'runToAlarm' || e.order)) {
-    return ENEMY_RUN_SPEED[e.kind];
+  const traits = traitsOf(e.kind);
+  if (traits?.runSpeed !== undefined && (e.state === 'chase' || e.state === 'runToAlarm' || e.order)) {
+    return traits.runSpeed;
   }
-  return ENEMY_SPEED[e.kind];
+  return traits?.speed ?? bossTraits(e).speed;
 }
 
 /**
@@ -388,9 +389,9 @@ function runnerActive(world: World): boolean {
   return world.enemies.some((x) => x.state === 'runToAlarm' || (x.state === 'pain' && x.runTo !== undefined));
 }
 
-/** True if `e` may run for the alarm (R13c): the alarm is off, it is a guard or a soldier, and the runner slot is free. */
+/** True if `e` may run for the alarm (R13c): the alarm is off, its kind `raisesAlarm`, and the runner slot is free. */
 function mayRunForAlarm(world: World, e: Enemy): boolean {
-  if (world.alarm.active || (e.kind !== 'guard' && e.kind !== 'soldier')) return false;
+  if (world.alarm.active || !traitsOf(e.kind)?.raisesAlarm) return false;
   return !runnerActive(world);
 }
 
@@ -484,7 +485,7 @@ function chase(world: World, e: Enemy): void {
   const sees = pack || canSee(world, e);
   if (sees) {
     e.lastSeen = { x: p.x, y: p.y };
-    // A guard or soldier with its cooldown ready and the player in range stops to shoot (R12b).
+    // An enemy with a gun, its cooldown ready and the player in range stops to shoot (R12b).
     if (tryStartAttack(world, e)) return;
     // An ambush is over once the player is in sight (R6); the chase goes on as vanilla.
     if (e.order?.kind === 'ambush') delete e.order;
@@ -499,7 +500,7 @@ function chase(world: World, e: Enemy): void {
   // already uses the distance that applies now.
   if (walksToTarget(e.order) && !(e.kind === 'dog' && canBite(world, e)) && goToTarget(world, e)) return;
 
-  // A guard or soldier between shots fights from cover (AI stage B) instead of holding in the open.
+  // An enemy that takes cover fights from it between shots (AI stage B) instead of holding in the open.
   if (fightFromCover(world, e, sees)) return;
 
   // A dog closes in to bite range (R12c); the others hold at CHASE_HOLD_DIST, or where their squad order says.
@@ -544,12 +545,12 @@ function chase(world: World, e: Enemy): void {
 }
 
 /**
- * True if `e` fights from cover in chase (AI stage B): a guard or soldier with no squad order, with a `push` that is not
- * reckless (aggression below 2), or with a `raiseAlarm` (until it is resolved). fallBack, flank and ambush walk to their
+ * True if `e` fights from cover in chase (AI stage B): its kind `takesCover` and it has no squad order, a `push` that is
+ * not reckless (aggression below 2), or a `raiseAlarm` (until it is resolved). fallBack, flank and ambush walk to their
  * own target and a reckless push presses on, so they never take cover; dogs and the boss never do.
  */
 export function usesCover(e: Enemy): boolean {
-  if (e.kind !== 'guard' && e.kind !== 'soldier') return false;
+  if (!traitsOf(e.kind)?.takesCover) return false;
   const o = e.order;
   return o === undefined || (o.kind === 'push' && o.aggression < 2) || o.kind === 'raiseAlarm';
 }
@@ -1061,8 +1062,8 @@ function search(world: World, e: Enemy): void {
  * One AI tick for every enemy, in id order (R11d): perception, state transitions and movement. Partners alarmed by
  * an enemy this tick become alerted after all enemies have run, in the order they were alarmed. Enemies whose
  * reaction ended this tick with a switch in reach compete for the one runner slot afterwards (R13c): the shortest
- * route wins (lower id on a tie) and enters runToAlarm, the others chase. A boss runs updateRatzenhuber instead; dogs he
- * releases join the list and run in the same tick.
+ * route wins (lower id on a tie) and enters runToAlarm, the others chase. A boss runs his own update instead
+ * (BOSS_UPDATE); dogs he releases join the list and run in the same tick.
  */
 export function updateEnemies(world: World): void {
   const alarmed: Enemy[] = [];
@@ -1075,8 +1076,8 @@ export function updateEnemies(world: World): void {
     e.repath = Math.max(0, e.repath - DT);
     e.cooldown = Math.max(0, e.cooldown - DT);
     if (e.kind === 'boss') {
-      // The boss runs his own machine, outside the alarm and partner logic (R16e).
-      updateRatzenhuber(world, e);
+      // A boss runs his own machine, outside the alarm and partner logic (R16e).
+      BOSS_UPDATE[bossIdOf(e)](world, e);
       if (e.state === before) e.stateTime += DT;
       continue;
     }
@@ -1123,7 +1124,7 @@ export function updateEnemies(world: World): void {
     }
     if (e.state === before) e.stateTime += DT;
   }
-  // A squad order to raise the alarm (Task 3a) sends a chasing or searching guard or soldier that could run for it
+  // A squad order to raise the alarm (Task 3a) sends a chasing or searching enemy that could run for it
   // into the same competition, so there is still at most one runner. Losers keep their state; every holder's order
   // ends here (the runner's with runToAlarm), also when nobody can run (the alarm is on, someone runs, no switch near).
   const raisers = raiseAlarmHolders(world);

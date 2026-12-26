@@ -25,7 +25,7 @@ export interface RunSummary {
   /** Decision messages sent this run, by prompt id. */
   decisionsByPrompt: Record<string, number>;
   /**
-   * The same damage by the hitting enemy's `kind` (guard, soldier, dog, boss; his dogs count as dog); 'none' for a hit
+   * The same damage by the hitting enemy's `kind` (an EnemyKind or boss; his dogs count as dog); 'none' for a hit
    * without `by` or by an id not in the world (AI stage B). `TelemetryRecorder` always sets it, possibly `{}`; optional
    * only because older run logs and the console's copy of a run (src/console/model.ts) do not carry it.
    */

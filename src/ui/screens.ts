@@ -4,29 +4,38 @@ export type Screen = 'title' | 'intro' | 'playing' | 'paused' | 'dead' | 'summar
 export type ScreenEvent =
   | 'newGame'
   | 'continue'
+  | 'story'
   | 'start'
   | 'esc'
   | 'resume'
   | 'died'
   | 'anyKey'
+  | 'end'
   | 'levelComplete'
   | 'options'
   | 'back';
 
-/** The screen after `ev`; any pair not listed stays where it is. `optionsFrom` is where the options screen was opened. */
+/**
+ * The screen after `ev`; any pair not listed stays where it is. The title and the summary go through a story (`story`,
+ * its pages are the `intro` screen) or, with no page to show, straight on. Where a story ends, or would have: `start`
+ * is play, `end` the title, with no level left to play. `optionsFrom` is where the options screen was opened.
+ */
 export function nextScreen(s: Screen, ev: ScreenEvent, optionsFrom?: 'title' | 'paused'): Screen {
   switch (s) {
     case 'title':
-      return ev === 'newGame' ? 'intro' : ev === 'continue' ? 'playing' : ev === 'options' ? 'options' : s;
+      if (ev === 'newGame' || ev === 'story') return 'intro';
+      return ev === 'continue' || ev === 'start' ? 'playing' : ev === 'options' ? 'options' : s;
     case 'intro':
-      return ev === 'start' || ev === 'anyKey' ? 'playing' : s;
+      return ev === 'start' || ev === 'anyKey' ? 'playing' : ev === 'end' ? 'title' : s;
     case 'playing':
       return ev === 'esc' ? 'paused' : ev === 'died' ? 'dead' : ev === 'levelComplete' ? 'summary' : s;
     case 'paused':
       return ev === 'resume' || ev === 'esc' ? 'playing' : ev === 'options' ? 'options' : ev === 'back' ? 'title' : s;
     case 'dead':
-    case 'summary':
       return ev === 'anyKey' ? 'playing' : s;
+    case 'summary':
+      if (ev === 'story') return 'intro';
+      return ev === 'start' || ev === 'anyKey' ? 'playing' : ev === 'end' ? 'title' : s;
     case 'options':
       return ev === 'back' || ev === 'esc' ? (optionsFrom ?? 'title') : s;
   }

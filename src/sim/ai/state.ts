@@ -1,6 +1,7 @@
 import { angleTo } from '../../core/math';
 import type { Vec2 } from '../../core/math';
-import { BOSS_DOGS_ALIVE, REACTION } from '../tuning';
+import { bossTraits } from '../bossTraits';
+import { REACTION } from '../tuning';
 import type { AiState, Enemy, World } from '../types';
 
 /**
@@ -91,15 +92,15 @@ export function startInvestigating(world: World, e: Enemy, at: Vec2): void {
 
 /**
  * Activates a boss once and for good (R16a): he chases, knows where the player is, emits `alert`, and owes his first
- * BOSS_DOGS_ALIVE dogs (released on his own tick, see sim/ai/bosses/ratzenhuber.ts). Does nothing for any other enemy
- * or a boss already active.
+ * dogs, as many as his traits allow alive and none for a boss without dogs (released on his own tick, releaseDogs in
+ * sim/ai/bosses/bossDogs.ts). Does nothing for any other enemy or a boss already active.
  */
 export function activateBoss(world: World, e: Enemy): void {
   if (!e.boss || e.boss.active || e.state === 'dead') return;
   e.boss.active = true;
   e.boss.activeTick = world.tick;
   e.boss.flankTick = world.tick;
-  e.boss.dogsOwed = BOSS_DOGS_ALIVE;
+  e.boss.dogsOwed = bossTraits(e).dogs?.alive ?? 0;
   startChase(e);
   e.lastSeen = { x: world.player.pos.x, y: world.player.pos.y };
   world.events.push({ t: 'alert', enemy: e.id });

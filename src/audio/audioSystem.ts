@@ -1,4 +1,5 @@
 import type { Vec2 } from '../core/math';
+import { traitsOf } from '../sim/enemyTraits';
 import type { SimEvent, World } from '../sim/types';
 import { DOG_DYING_SAMPLES, DYING_SAMPLES, loadSamples, type SampleId } from './samples';
 import { RECIPES, type SfxId } from './sfx';
@@ -78,8 +79,9 @@ export function routeEvents(events: SimEvent[], world: World, sink: AudioSink, r
           playAt(sink, world, e.weapon, e.pos);
         } else {
           const kind = world.enemies.find((en) => en.id === e.by)?.kind;
-          // The boss carries a pistol (R16g).
-          playAt(sink, world, kind === 'soldier' ? 'enemyRifle' : 'enemyPistol', e.pos);
+          // The boss carries a pistol (R16g); a missing enemy sounds like one too.
+          const attack = kind && traitsOf(kind)?.attack;
+          playAt(sink, world, attack === 'lmg' ? 'enemyRifle' : 'enemyPistol', e.pos);
         }
         break;
       }

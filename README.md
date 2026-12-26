@@ -39,6 +39,9 @@ Dev URLs:
 
 - `?give=all` starts with every weapon and full ammo.
 - `?level=boss` plays the boss arena alone.
+- `?level=2` to `?level=7` plays that campaign level alone. Until that level exists, the page warns in the
+  console and plays the normal campaign with the real autosave: that is no dev session, unless `?give=all` or `?dev` is
+  set too.
 - `?dev` enables cheats: F1 all weapons, F2 god mode, F3 frame time, F4 tactical AI status (one line: AI status,
   squads in a fight, decisions so far). It also sends tactical AI telemetry to the console below and, with the server
   connected, to its run log.

@@ -1,16 +1,14 @@
 import { DT } from '../../../core/fixedStep';
 import { angleTo } from '../../../core/math';
 import type { Vec2 } from '../../../core/math';
+import { bossTraits } from '../../bossTraits';
 import { moveEnemyBy } from '../../movement';
 import {
   AIM_TIME,
   BLOCKED_REPATH_TIME,
   BOSS_GRAZE,
-  BOSS_PISTOL,
-  BOSS_RUN_SPEED,
   ENEMY_ATTACK_RANGE,
   ENEMY_RADIUS,
-  ENEMY_SPEED,
   GIVE_WAY_TIME,
   MAX_PATH_NODES,
   PLAYER_RADIUS,
@@ -36,12 +34,13 @@ const NEIGHBOURS = 8;
 const AIM_TICKS = Math.round(AIM_TIME / DT);
 
 /**
- * His speed in tiles per second (AI stage B Task 5): he runs (BOSS_RUN_SPEED) where his last plan said so (`s.run`: to
- * his hiding tile and on a strike), and walks (ENEMY_SPEED.boss) otherwise: backing off from a player nearer than
+ * His speed in tiles per second (AI stage B Task 5): he runs (`runSpeed` of his bossTraits) where his last plan said so
+ * (`s.run`: to his hiding tile and on a strike), and walks (`speed`) otherwise: backing off from a player nearer than
  * BOSS_RANGE[0], and with no tile to hide on.
  */
-function speed(s: BossState): number {
-  return s.run ? BOSS_RUN_SPEED : ENEMY_SPEED.boss;
+function speed(b: Enemy, s: BossState): number {
+  const traits = bossTraits(b);
+  return s.run ? traits.runSpeed : traits.speed;
 }
 
 /**
@@ -102,7 +101,7 @@ function stepBack(world: World, b: Enemy, s: BossState): void {
   const { x, y } = b.pos;
   const d = Math.hypot(x - dog.pos.x, y - dog.pos.y);
   if (d === 0) return;
-  const len = ENEMY_SPEED.boss * DT;
+  const len = bossTraits(b).speed * DT;
   moveEnemyBy(world, b, ((x - dog.pos.x) / d) * len, ((y - dog.pos.y) / d) * len);
   if (!arenaFloor(world, s.arena, Math.floor(b.pos.x), Math.floor(b.pos.y))) {
     b.pos.x = x;
@@ -176,7 +175,7 @@ function pathTo(world: World, b: Enemy, s: BossState, goal: Vec2, stealth: boole
   const beside = (x: number, y: number): boolean => floor(x, y) && !(x === px && y === py);
   const blocker = b.blockedBy === undefined ? undefined : world.enemies.find((e) => e.id === b.blockedBy);
   const avoid = blocker ? { x: Math.floor(blocker.pos.x), y: Math.floor(blocker.pos.y) } : undefined;
-  const tilesPerSec = speed(s);
+  const tilesPerSec = speed(b, s);
   const cost = stealth ? stealthCost(world, b) : undefined;
   const search = (around: Vec2 | undefined, open: (x: number, y: number) => boolean): Vec2[] | null =>
     cost
@@ -230,14 +229,14 @@ function move(world: World, b: Enemy, s: BossState): void {
     b.stall = 0;
     return;
   }
-  walk(world, b, speed(s));
+  walk(world, b, speed(b, s));
 }
 
 /**
  * setState for his aim and its end, keeping the stall bookkeeping of his walk (`stall`, `blockedBy`, and `giveWay` of a
  * step back), which setState clears. move replans every REPATH_INTERVAL in any case; what this keeps is `blockedBy`, so
  * that replan still routes round the enemy that held him up (pathTo), and `stall`, so a held-up walk is still dropped
- * after BLOCKED_REPATH_TIME (walk): he aims every BOSS_PISTOL.cooldown, less than BLOCKED_REPATH_TIME, so a cleared
+ * after BLOCKED_REPATH_TIME (walk): he aims every `pistol.cooldown`, less than BLOCKED_REPATH_TIME, so a cleared
  * stall would never get there while he shoots.
  */
 function enter(b: Enemy, state: 'attack' | 'chase'): void {
@@ -251,8 +250,8 @@ function enter(b: Enemy, state: 'attack' | 'chase'): void {
 /**
  * Shooting on the move (AI stage B), his own attack path: the guard's updateAttack would stop him. With his cooldown
  * ready and the player seen (canSee) within ENEMY_ATTACK_RANGE he starts to aim: state `attack` (the renderer's aim
- * frame), `aimTick`, and the cooldown BOSS_PISTOL.cooldown, so aims start one cooldown apart. AIM_TIME later he fires
- * (enemyAttack) if he still has line of sight within range, and either way goes back to `chase`. His path, `repath`
+ * frame), `aimTick`, and the cooldown `pistol.cooldown` of his traits, so aims start one cooldown apart. AIM_TIME later
+ * he fires (enemyAttack) if he still has line of sight within range, and either way goes back to `chase`. His path, `repath`
  * and stall bookkeeping are untouched throughout (enter), but for one case: an aim that ends on a strike with no path
  * left (he stood on his strike tile, which bossPlan keeps while he aims) brings the next plan forward to the next tick.
  */
@@ -263,7 +262,7 @@ function shoot(world: World, b: Enemy, s: BossState): void {
     if (!attackReady(b) || !inRange || !canSee(world, b)) return;
     enter(b, 'attack');
     s.aimTick = world.tick;
-    b.cooldown = BOSS_PISTOL.cooldown;
+    b.cooldown = bossTraits(b).pistol.cooldown;
     return;
   }
   if (world.tick - s.aimTick < AIM_TICKS) return;

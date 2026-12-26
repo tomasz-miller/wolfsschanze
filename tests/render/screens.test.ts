@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_OPTIONS, OPTION_RANGES } from '../../src/game/options';
+import { storyRuns } from '../../src/game/storyRuns';
+import { BOSS_ARENA_LEVEL } from '../../src/level/levels';
 import { GLYPH_H, drawText, textWidth } from '../../src/render/font';
 import { SCREEN_H, SCREEN_W, VIEW_H, createFramebuffer } from '../../src/render/framebuffer';
 import type { Framebuffer } from '../../src/render/framebuffer';
@@ -17,6 +19,7 @@ import {
 } from '../../src/render/screens';
 import { enterScreen, initialUi, layoutItems, type UiState } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
+import { EPILOGUE, LEVEL_PAGES, PROLOGUE, type StoryRun } from '../../src/ui/story';
 import { summaryRows } from '../../src/ui/summary';
 import { TEXT } from '../../src/ui/text';
 
@@ -104,12 +107,13 @@ describe('drawScreen', () => {
     expect(shows(fb, TEXT.continue, ITEM_IDLE) || shows(fb, TEXT.continue, ITEM_SELECTED)).toBe(false);
   });
 
-  it('intro: clears to the background and draws every intro line wrapped, Dąb included, and the prompt', () => {
+  it('intro: clears to the background and draws every line of the page wrapped, Dąb included, and the prompt', () => {
     const fb = frame();
-    drawScreen(fb, ui('intro'));
+    const page = PROLOGUE[1]!;
+    drawScreen(fb, ui('intro', { story: { run: { pages: [page], then: 'playing' }, page: 0 } }));
     expect(count(fb, VIEW_GREY) + count(fb, HUD_GREY)).toBe(0);
-    for (const para of TEXT.intro) for (const line of wrapText(para, 280)) expect(shows(fb, line, TEXT_INK), line).toBe(true);
-    expect(shows(fb, 'Dąb,', TEXT_INK)).toBe(true);
+    for (const para of page.text) for (const line of wrapText(para, 280)) expect(shows(fb, line, TEXT_INK), line).toBe(true);
+    expect(shows(fb, 'Dąb.', TEXT_INK)).toBe(true);
     expect(shows(fb, TEXT.pressAnyKey, ITEM_IDLE)).toBe(true);
   });
 
@@ -272,7 +276,7 @@ describe('drawScreen: Tactical AI toggle and status', () => {
 
 describe('wrapText', () => {
   it('breaks at spaces so every line fits and no word is lost', () => {
-    for (const para of TEXT.intro) {
+    for (const para of PROLOGUE.flatMap((p) => p.text)) {
       const lines = wrapText(para, 200);
       for (const l of lines) expect(textWidth(l)).toBeLessThanOrEqual(200);
       expect(lines.join(' ')).toBe(para);
@@ -291,5 +295,48 @@ describe('drawScreen: Tactical AI toggle label (spec criterion 6)', () => {
     const fb = frame();
     drawScreen(fb, u);
     expect(shows(fb, TEXT.on, ITEM_SELECTED)).toBe(true);
+  });
+});
+
+describe('drawScreen: story pages', () => {
+  const levels = Array.from({ length: 7 }, (_, i) => ({ ...BOSS_ARENA_LEVEL, id: `level${i + 1}` }));
+  /** Every run of the campaign: New Game, the summaries of levels 1 to 6 and the epilogue. */
+  const RUNS: StoryRun[] = [storyRuns(levels, null, null).newGame, ...levels.map((_, i) => storyRuns(levels, null, i).summary)];
+  const PAGES = RUNS.flatMap((run) => run.pages.map((p, page) => ({ run, page, p })));
+
+  it('all 13 pages: every line, hint and prompt inside the frame, no overlap', () => {
+    expect(PAGES.map(({ p }) => p)).toEqual([...PROLOGUE, ...Object.values(LEVEL_PAGES), ...EPILOGUE]);
+    expect(PAGES.length).toBe(13);
+    for (const { run, page, p } of PAGES) {
+      drawTextMock.mockClear();
+      drawScreen(frame(), ui('intro', { story: { run, page } }));
+      const drawn = drawTextMock.mock.calls.map(([, x, y, s, colour, scale = 1]) => ({ x, y, s, colour, scale }));
+      const lines = p.text.flatMap((para) => wrapText(para, 280));
+      const prompt = run.pages.length > 1 ? 'Any key: next    Esc: skip' : 'Press any key';
+      // The text, then the hint, then the prompt, top to bottom, each string drawn once.
+      expect(drawn.map((d) => d.s)).toEqual([...lines, ...(p.hint === undefined ? [] : [p.hint]), prompt]);
+      drawn.forEach((d, n) => {
+        const text = n < lines.length;
+        expect(d.colour, d.s).toBe(text ? TEXT_INK : ITEM_IDLE);
+        expect(d.scale, d.s).toBe(1);
+        // The text keeps the 20 px margins of the 280 px column; the hint and the prompt are centred.
+        expect(d.x, d.s).toBe(text ? 20 : (SCREEN_W - textWidth(d.s)) >> 1);
+        expect(d.x + textWidth(d.s), d.s).toBeLessThanOrEqual(300);
+        expect(d.y, d.s).toBeGreaterThanOrEqual(10);
+        // GLYPH_H + 1 rows: descenders hang one row below the baseline.
+        expect(d.y + GLYPH_H + 1, d.s).toBeLessThanOrEqual(SCREEN_H - 10);
+        const above = drawn[n - 1];
+        if (above) expect(d.y - (above.y + GLYPH_H + 1), `${above.s} / ${d.s}`).toBeGreaterThanOrEqual(text ? 1 : 5);
+      });
+      if (p.hint !== undefined) expect(drawn.at(-2)!.y).toBe(150);
+    }
+  });
+
+  it('a hint is drawn dim and centred, apart from the text', () => {
+    const page = LEVEL_PAGES.level1!;
+    const fb = frame();
+    drawScreen(fb, ui('intro', { story: { run: { pages: [page], then: 'playing' }, page: 0 } }));
+    expect(shows(fb, page.hint!, ITEM_IDLE)).toBe(true);
+    expect(shows(fb, page.hint!, TEXT_INK)).toBe(false);
   });
 });

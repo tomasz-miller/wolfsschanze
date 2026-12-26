@@ -154,6 +154,13 @@ describe('audio routing', () => {
     routeEvents([{ t: 'shot', by: 92, weapon: 'pistol', pos }], w, sink);
     expect(sink.plays.map((p) => p.id)).toEqual(['enemyPistol']);
   });
+
+  it('routes a shot by an enemy not in the world to enemyPistol', () => {
+    const w = newWorld();
+    const sink = fakeSink();
+    routeEvents([{ t: 'shot', by: 999, weapon: 'lmg', pos: { ...w.player.pos } }], w, sink);
+    expect(sink.plays.map((p) => p.id)).toEqual(['enemyPistol']);
+  });
 });
 
 describe('death and glass routing', () => {

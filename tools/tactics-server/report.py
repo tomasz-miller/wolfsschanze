@@ -50,7 +50,7 @@ Z95 = 1.96
 ORDER_IDS = ('hold', 'push', 'flank', 'ambush', 'fallBack', 'raiseAlarm')
 VISIBILITIES = ('inSight', 'outOfSight', 'never', 'unknown')
 #: Keys of `damageByKind` in this order: EnemyKind (src/level/types.ts), 'boss' (Enemy.kind), 'none'; others after.
-KINDS = ('guard', 'soldier', 'dog', 'boss', 'none')
+KINDS = ('guard', 'soldier', 'dog', 'officer', 'boss', 'none')
 KNOWN_TYPES = ('decision', 'outcome', 'lifetime', 'run')
 
 

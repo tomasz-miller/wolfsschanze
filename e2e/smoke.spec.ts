@@ -18,8 +18,8 @@ interface Frame {
 const NON_BLACK_LEVEL = 8;
 
 /**
- * Screen criterion, from the pixels alone (no test hook in the game). Title and intro clear the frame to SCREEN_BG and
- * draw flat text: measured 6 and 2 distinct colours. The lit, dithered world at the level 1 start: 57 to 58, with about
+ * Screen criterion, from the pixels alone (no test hook in the game). Title and story pages clear the frame to SCREEN_BG
+ * and draw flat text: measured 6 and 2 distinct colours, 3 on a page with a hint. The lit, dithered world at the level 1 start: 57 to 58, with about
  * 97% of the view non-black. Both screens are fully non-black (SCREEN_BG is a dark steel, not black), so the colour
  * count tells them apart and the non-black fraction catches a blank or unlit canvas.
  */
@@ -53,12 +53,40 @@ async function readFrame(page: Page): Promise<Frame> {
   );
 }
 
-test('smoke: menu → New Game → intro → playing, canvas non-black and live, no console errors for 5 s', async ({ page }) => {
+/** A story page takes only a fresh key at least ANY_KEY_GUARD_SEC (src/ui/menu.ts, 0.5 s) after it appeared. */
+const GUARD_MS = 500;
+
+/**
+ * Waits until the guard of the page now on screen is over, on the clock the game times it with (performance.now). The
+ * page appeared before this call, when its key was handled, so the wait never ends too early on a slow machine.
+ */
+async function guardOver(page: Page): Promise<void> {
+  const shown = await page.evaluate(() => performance.now());
+  await page.waitForFunction((t) => performance.now() > t, shown + GUARD_MS);
+}
+
+/** The console and page errors of `page`, collected from now on. */
+function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
   });
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  return errors;
+}
+
+/** Presses `key` and waits for the still screen it leads to: drawn, not the world, and unlike every one in `seen`. */
+async function nextStill(page: Page, key: string, seen: number[]): Promise<void> {
+  await page.keyboard.press(key);
+  await expect.poll(async () => seen.includes((await readFrame(page)).hash)).toBe(false);
+  const f = await readFrame(page);
+  expect(isWorld(f)).toBe(false);
+  expect(f.nonBlack).toBeGreaterThan(WORLD_MIN_NON_BLACK);
+  seen.push(f.hash);
+}
+
+test('smoke: menu → New Game → 4 story pages → playing, canvas non-black and live, no console errors for 5 s', async ({ page }) => {
+  const errors = collectErrors(page);
 
   await page.goto('/');
   const canvas = page.locator('#game');
@@ -70,15 +98,14 @@ test('smoke: menu → New Game → intro → playing, canvas non-black and live,
   const title = await readFrame(page);
   expect(isWorld(title)).toBe(false);
 
-  // New Game → intro: another still screen, still not the world.
-  await page.keyboard.press('Enter');
-  await expect.poll(async () => (await readFrame(page)).hash).not.toBe(title.hash);
-  const intro = await readFrame(page);
-  expect(isWorld(intro)).toBe(false);
-  expect(intro.nonBlack).toBeGreaterThan(WORLD_MIN_NON_BLACK);
-
-  // The intro takes only a fresh key at least ANY_KEY_GUARD_SEC (0.5 s) after it appeared.
-  await page.waitForTimeout(800);
+  // New Game → the prologue's 3 pages and the page of level 1, one key each: four more still screens, all different.
+  const seen = [title.hash];
+  await nextStill(page, 'Enter', seen);
+  for (let n = 1; n < 4; n++) {
+    await guardOver(page);
+    await nextStill(page, 'Enter', seen);
+  }
+  await guardOver(page);
   await page.keyboard.press('Enter');
   await expect.poll(async () => isWorld(await readFrame(page))).toBe(true);
   const first = await readFrame(page);
@@ -93,5 +120,16 @@ test('smoke: menu → New Game → intro → playing, canvas non-black and live,
   const later = await readFrame(page);
   expect(isWorld(later)).toBe(true);
   await expect.poll(async () => (await readFrame(page)).hash, { timeout: LIVE_TIMEOUT_MS }).not.toBe(later.hash);
+  expect(errors).toEqual([]);
+});
+
+test('smoke: Esc on the first story page skips the rest and plays', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect.poll(async () => (await readFrame(page)).nonBlack).toBeGreaterThan(WORLD_MIN_NON_BLACK);
+  await nextStill(page, 'Enter', [(await readFrame(page)).hash]);
+  await guardOver(page);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => isWorld(await readFrame(page))).toBe(true);
   expect(errors).toEqual([]);
 });
