@@ -34,6 +34,12 @@ describe('screens', () => {
     expect(nextScreen(s, 'anyKey')).toBe('playing');
   });
 
+  it('end leads from the summary and the intro to the title, and from nowhere else', () => {
+    expect(nextScreen('summary', 'end')).toBe('title');
+    expect(nextScreen('intro', 'end')).toBe('title');
+    for (const s of ['title', 'playing', 'paused', 'dead', 'options'] as const) expect(nextScreen(s, 'end'), s).toBe(s);
+  });
+
   it('options back returns to where it came from', () => {
     expect(nextScreen('options', 'back')).toBe('title');
     expect(nextScreen('options', 'back', 'paused')).toBe('paused');

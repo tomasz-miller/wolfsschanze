@@ -238,6 +238,8 @@ export const SEARCH_PAUSE = [0.5, 1.5] as const;
 export const PICKUP_RADIUS = 0.5;
 /** Player health cap; health pickups are left lying at full health. */
 export const HEALTH_MAX = 100;
+/** The least health and ammo the player enters the next level with (Session.nextLevel); more is carried unchanged. */
+export const CARRY_MIN = { health: 50, ammo: 16 } as const;
 /** Health restored by a medkit and by a ration. */
 export const MEDKIT_HEAL = 25;
 export const RATION_HEAL = 10;

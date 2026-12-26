@@ -144,6 +144,49 @@ describe('session', () => {
     expect(s.levelIndex).toBe(1);
   });
 
+  it('1 health and 0 ammo become 50 and 16, in the save too', () => {
+    const store = memoryStore();
+    const s = createSession(LEVELS, store, null, 1);
+    s.world.player.health = 1;
+    s.world.player.ammo = 0;
+    s.nextLevel();
+    const floored: Loadout = { ...DEFAULT_LOADOUT, health: 50, ammo: 16 };
+    expect(loadoutOf(s)).toEqual(floored);
+    expect(s.startLoadout).toEqual(floored);
+    expect(loadSave(store, LEVELS.length)).toEqual({ version: 1, levelIndex: 1, loadout: floored });
+    s.world.player.health = 3;
+    s.restartLevel();
+    expect(loadoutOf(s)).toEqual(floored);
+  });
+
+  it('more than the floor is carried unchanged', () => {
+    for (const [health, ammo] of [[51, 17], [50, 16], [100, 99]] as const) {
+      const s = createSession(LEVELS, memoryStore(), null, 1);
+      s.world.player.health = health;
+      s.world.player.ammo = ammo;
+      s.nextLevel();
+      expect(loadoutOf(s)).toMatchObject({ health, ammo });
+    }
+    // Each value has its own floor.
+    const s = createSession(LEVELS, memoryStore(), null, 1);
+    s.world.player.health = 80;
+    s.world.player.ammo = 2;
+    s.nextLevel();
+    expect(loadoutOf(s)).toMatchObject({ health: 80, ammo: 16 });
+  });
+
+  it('a save below the floor loads as it is, and a restart keeps it', () => {
+    const store = memoryStore();
+    const old: Loadout = { health: 7, ammo: 0, weapons: ['knife', 'pistol'], current: 'knife' };
+    writeSave(store, { version: 1, levelIndex: 1, loadout: old });
+    const s = createSession(LEVELS, store, loadSave(store, LEVELS.length), 1);
+    expect(s.levelIndex).toBe(1);
+    expect(loadoutOf(s)).toEqual(old);
+    s.restartLevel();
+    expect(loadoutOf(s)).toEqual(old);
+    expect(loadSave(store, LEVELS.length)).toEqual({ version: 1, levelIndex: 1, loadout: old });
+  });
+
   it('finishing the last level clears the save and starts nothing', () => {
     const store = memoryStore();
     const s = createSession(LEVELS, store, null, 1);

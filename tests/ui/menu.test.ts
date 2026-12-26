@@ -12,6 +12,7 @@ import {
   type UiState,
 } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
+import { NO_RUNS } from '../../src/ui/story';
 
 const T0 = 100;
 const LATE = T0 + ANY_KEY_GUARD_SEC + 0.01;
@@ -269,6 +270,30 @@ describe('any-key screens', () => {
       expect([click.ui.screen, click.action]).toEqual(['playing', 'anyKey']);
     });
   }
+});
+
+describe('the end of a level', () => {
+  const ending: UiState['runs'] = { ...NO_RUNS, summary: { pages: [], then: 'title' } };
+
+  it('the summary of the last level goes to the title', () => {
+    const ui = at('summary', { runs: ending });
+    expect(uiKey(ui, 'KeyW', false, T0 + 0.2)).toEqual({ ui, action: null });
+    const key = uiKey(ui, 'KeyW', false, LATE);
+    expect([key.ui.screen, key.action, key.ui.sel, key.ui.since]).toEqual(['title', 'anyKey', 0, LATE]);
+    const click = uiPointer(ui, 160, 90, true, LATE);
+    expect([click.ui.screen, click.action]).toEqual(['title', 'anyKey']);
+  });
+
+  it('death and the intro of a new game still lead to play on the last level', () => {
+    for (const screen of ['dead', 'intro'] as const) {
+      expect(uiKey(at(screen, { runs: ending }), 'KeyW', false, LATE).ui.screen, screen).toBe('playing');
+    }
+  });
+
+  it('the state starts with the runs it is given, none by default', () => {
+    expect(initialUi({ ...DEFAULT_OPTIONS }, true, T0).runs).toBe(NO_RUNS);
+    expect(initialUi({ ...DEFAULT_OPTIONS }, true, T0, ending).runs).toBe(ending);
+  });
 });
 
 describe('any-key screens ignore modifiers and function keys', () => {

@@ -40,6 +40,18 @@ describe('storyRuns', () => {
     expect(run.pages.length).toBe(3);
   });
 
+  it('a list shorter than seven that ends in level7 gives the epilogue', () => {
+    const levels = [...campaign(2), ...campaign(7).slice(6)];
+    expect(levels.map((l) => l.id)).toEqual(['level1', 'level2', 'level7']);
+    expect(storyRuns(levels, null, 2).summary).toEqual({ pages: EPILOGUE, then: 'title' });
+  });
+
+  it('a seven-item list that does not end in level7 gives no pages, then title', () => {
+    const levels = [...campaign(6), BOSS_ARENA_LEVEL];
+    expect(levels.length).toBe(7);
+    expect(storyRuns(levels, null, 6).summary).toEqual({ pages: [], then: 'title' });
+  });
+
   it('?level=7 alone: no epilogue', () => {
     const runs = storyRuns(campaign(7).slice(6), null, 0);
     expect(runs.newGame).toEqual({ pages: [page(7)], then: 'playing' });

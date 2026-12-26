@@ -3,6 +3,7 @@ import { DEATH_TEXT_SEC } from '../render/deathCam';
 import { GLYPH_H, textWidth } from '../render/font';
 import { SCREEN_W } from '../render/framebuffer';
 import { menuItems, nextScreen, type MenuItem, type Screen } from './screens';
+import { NO_RUNS, type StoryRuns } from './story';
 import { TEXT } from './text';
 
 /** The three sliders of the options screen. */
@@ -46,6 +47,11 @@ export interface UiState {
   /** The title offers Continue; set by the game each time the title opens. */
   hasSave: boolean;
   options: Options;
+  /**
+   * What each way into play leads through and to (`storyRuns`), set by the game with `hasSave` and at the end of a
+   * level. So far only `summary.then` is read: 'title' after the last level.
+   */
+  runs: StoryRuns;
   /**
    * Time (seconds) the current screen appeared. The death screen appears with its text, after the death camera
    * (`enterFromPlay`), so its any-key guard starts only then.
@@ -169,8 +175,8 @@ export function layoutItems(ui: Pick<UiState, 'screen' | 'hasSave'>): LaidItem[]
 }
 
 /** The state on page load: the title, New Game selected. */
-export function initialUi(options: Options, hasSave: boolean, now: number): UiState {
-  return { screen: 'title', sel: 0, optionsFrom: 'title', hasSave, options, since: now };
+export function initialUi(options: Options, hasSave: boolean, now: number, runs: StoryRuns = NO_RUNS): UiState {
+  return { screen: 'title', sel: 0, optionsFrom: 'title', hasSave, options, runs, since: now };
 }
 
 /** The same state on `screen`, which appeared at `now`, with its first item selected. */
@@ -247,14 +253,16 @@ const NOT_ANY_KEY = /^(?:Shift|Control|Alt|Meta|OS|CapsLock|Fn)|^F\d+$/;
 
 function anyKey(ui: UiState, fresh: boolean, now: number): UiResult {
   if (!fresh || now - ui.since < ANY_KEY_GUARD_SEC) return { ui, action: null };
-  return go(ui, nextScreen(ui.screen, 'anyKey'), now, 'anyKey');
+  const ends = ui.screen === 'summary' && ui.runs.summary.then === 'title';
+  return go(ui, nextScreen(ui.screen, ends ? 'end' : 'anyKey'), now, 'anyKey');
 }
 
 /**
  * A keydown (`code` = KeyboardEvent.code) at time `now`. Menus: arrows up/down select (wrapping, skipping Preview),
  * Enter or Space activate, left/right step a slider or flip the Tactical AI toggle (not on key repeat), Esc goes
  * back (options), resumes (pause, after the guard) or does nothing (title). Intro, death and summary: any fresh key
- * after the guard but modifiers, Caps Lock, Fn and F-keys. Playing (only without the pointer lock): Esc pauses.
+ * after the guard but modifiers, Caps Lock, Fn and F-keys; the summary of the last level leads to the title. Playing
+ * (only without the pointer lock): Esc pauses.
  */
 export function uiKey(ui: UiState, code: string, repeat: boolean, now: number): UiResult {
   const s = ui.screen;

@@ -2,6 +2,7 @@ import { DT } from '../core/fixedStep';
 import { parseLevel, type ParsedLevel } from '../level/parse';
 import type { LevelSource } from '../level/types';
 import type { KeyValueStore } from '../platform/storage';
+import { CARRY_MIN } from '../sim/tuning';
 import type { Loadout, World } from '../sim/types';
 import { DEFAULT_LOADOUT, createWorld } from '../sim/world';
 import { clearSave, writeSave, type SaveData } from './save';
@@ -14,7 +15,10 @@ export interface Session {
   startLoadout: Loadout;
   /** The same level again with `startLoadout` (keys, pickups, enemies and stats as at level start). */
   restartLevel(): void;
-  /** Saves and starts the next level with the player's current loadout; past the last one a new episode starts. */
+  /**
+   * Saves and starts the next level with the player's current loadout, health and ammo raised to `CARRY_MIN`. After the
+   * last level it only clears the save: the world stays the finished one, and the game drops the session.
+   */
   nextLevel(): void;
   /** Seconds played in the current level (its ticks times DT). */
   readonly levelTimeSec: number;
@@ -22,8 +26,8 @@ export interface Session {
 
 export interface SessionOptions {
   /**
-   * Dev only (`?give=all`): replaces the start loadout of the session's first level, of every restart and of a new
-   * episode. Use it with a throwaway store, or the dev loadout ends up in the player's autosave.
+   * Dev only (`?give=all`): replaces the start loadout of the session's first level and of every restart. Use it
+   * with a throwaway store, or the dev loadout ends up in the player's autosave.
    */
   devLoadout?: Loadout;
 }
@@ -80,11 +84,15 @@ export function createSession(
       const next = levelIndex + 1;
       if (next >= levels.length) {
         clearSave(store);
-        start(0, dev ?? DEFAULT_LOADOUT);
         return;
       }
       const p = world.player;
-      const carried: Loadout = { health: p.health, ammo: p.ammo, weapons: p.weapons.slice(), current: p.current };
+      const carried: Loadout = {
+        health: Math.max(p.health, CARRY_MIN.health),
+        ammo: Math.max(p.ammo, CARRY_MIN.ammo),
+        weapons: p.weapons.slice(),
+        current: p.current,
+      };
       writeSave(store, { version: 1, levelIndex: next, loadout: carried });
       start(next, carried);
     },

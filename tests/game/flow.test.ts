@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { lockGranted, loopChange, screenChange, type Effect } from '../../src/game/flow';
-import type { UiAction } from '../../src/ui/menu';
+import { DEFAULT_OPTIONS } from '../../src/game/options';
+import { loadSave } from '../../src/game/save';
+import { createSession, type Session } from '../../src/game/session';
+import { storyRuns } from '../../src/game/storyRuns';
+import { BOSS_ARENA_LEVEL } from '../../src/level/levels';
+import type { LevelSource } from '../../src/level/types';
+import { memoryStore } from '../../src/platform/storage';
+import { enterFromPlay, enterScreen, initialUi, layoutItems, uiKey, type UiAction, type UiState } from '../../src/ui/menu';
 import type { Screen } from '../../src/ui/screens';
 
 const fx = (prev: Screen, next: Screen, action: UiAction | null = null): Effect[] => screenChange(prev, next, action);
@@ -18,6 +25,14 @@ describe('screenChange: what the game does on each input result', () => {
   it('death restarts and the summary goes to the next level, both resetting; the lock they kept is asked for again', () => {
     expect(fx('dead', 'playing', 'anyKey')).toEqual(['restartLevel', 'resetLevel', 'blur', 'requestLock']);
     expect(fx('summary', 'playing', 'anyKey')).toEqual(['nextLevel', 'resetLevel', 'blur', 'requestLock']);
+  });
+
+  it('the summary of the last level ends the episode: the save goes first, then the session, then the title rereads it', () => {
+    expect(fx('summary', 'title', 'anyKey')).toEqual(['nextLevel', 'resetLevel', 'dropSession', 'refreshSave', 'exitLock']);
+  });
+
+  it('a story that leads to the title drops the session, without a reset', () => {
+    expect(fx('intro', 'title', 'anyKey')).toEqual(['dropSession', 'refreshSave', 'exitLock']);
   });
 
   it('leaving play drops held input and freezes the frame; the pause releases the lock, death and summary keep it', () => {
@@ -62,6 +77,49 @@ describe('screenChange: what the game does on each input result', () => {
         }
       }
     }
+  });
+});
+
+describe('the end of the episode', () => {
+  /** Plays level `from` of `levels` to its lift and presses a key on the summary, running the effects as game.ts does. */
+  function finish(levels: LevelSource[], from: number) {
+    const store = memoryStore();
+    const saved = () => loadSave(store, levels.length);
+    let session: Session | null = createSession(
+      levels,
+      store,
+      { version: 1, levelIndex: from, loadout: { health: 90, ammo: 40, weapons: ['knife', 'pistol'], current: 'pistol' } },
+      1,
+    );
+    const title = initialUi({ ...DEFAULT_OPTIONS }, true, 0, storyRuns(levels, from, null));
+    session.world.status = 'complete';
+    const playing = { ...enterScreen(title, 'playing', 0), runs: storyRuns(levels, from, session.levelIndex) };
+    const summary = enterFromPlay(playing, 'summary', 1);
+    const onSummary = saved();
+    const r = uiKey(summary, 'Enter', false, 2);
+    let ui: UiState = r.ui;
+    for (const e of screenChange('summary', ui.screen, r.action)) {
+      if (e === 'nextLevel') session?.nextLevel();
+      else if (e === 'dropSession') session = null;
+      else if (e === 'refreshSave') ui = { ...ui, hasSave: saved() !== null };
+    }
+    return { ui, session: session as Session | null, onSummary, saved: saved() };
+  }
+
+  it('after the end the title has no Continue', () => {
+    const end = finish([BOSS_ARENA_LEVEL, BOSS_ARENA_LEVEL], 1);
+    expect(end.onSummary?.levelIndex).toBe(1); // closing the tab on the summary loses nothing
+    expect(end.ui.screen).toBe('title');
+    expect(layoutItems(end.ui).map((i) => i.id)).toEqual(['newGame', 'options', 'preview']);
+    expect(end.saved).toBeNull();
+    expect(end.session).toBeNull();
+  });
+
+  it('a level with another after it goes on into play and saves', () => {
+    const next = finish([BOSS_ARENA_LEVEL, BOSS_ARENA_LEVEL], 0);
+    expect(next.ui.screen).toBe('playing');
+    expect(next.session?.levelIndex).toBe(1);
+    expect(next.saved?.levelIndex).toBe(1);
   });
 });
 

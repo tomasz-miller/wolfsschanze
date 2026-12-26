@@ -3,11 +3,11 @@ import type { Screen } from '../ui/screens';
 
 /**
  * Side effects of an input result, run by game.ts in this order. Session: start a new one, continue the saved one,
- * drop it, restart its level, go to its next level. `resetLevel`: fresh FlashTracker, HitConfirm, MessageTracker,
- * WinceTracker, footsteps, siren off. `applyOptions`: apply live and save. `refreshSave`: reread whether Continue is
- * offered. `blur`: input.onBlur(). `freeze`: render the world once more as the frozen frame. Lock: request it, or
- * release it if held. Loops (`loopChange`): `muteLoops` silences the siren, `resumeLoops` sets it to the world's
- * `alarm.active`.
+ * drop it, restart its level, go to its next level (after the last one: only clear the save). `resetLevel`: fresh
+ * FlashTracker, HitConfirm, MessageTracker, WinceTracker, footsteps, siren off. `applyOptions`: apply live and save.
+ * `refreshSave`: reread whether Continue is offered, and the story runs. `blur`: input.onBlur(). `freeze`: render the
+ * world once more as the frozen frame. Lock: request it, or release it if held. Loops (`loopChange`): `muteLoops`
+ * silences the siren, `resumeLoops` sets it to the world's `alarm.active`.
  */
 export type Effect =
   | 'newSession'
@@ -51,6 +51,8 @@ export function screenChange(prev: Screen, next: Screen, action: UiAction | null
     case 'anyKey':
       if (prev === 'dead') e.push('restartLevel', 'resetLevel');
       else if (prev === 'summary') e.push('nextLevel', 'resetLevel');
+      // The episode is over. After nextLevel, which clears the save, and before the title rereads it.
+      if (next === 'title') e.push('dropSession');
       break;
     case 'options':
       e.push('applyOptions');
