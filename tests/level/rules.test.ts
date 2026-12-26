@@ -6,6 +6,8 @@ import { createWorld, DEFAULT_LOADOUT, IDLE, step } from '../../src/sim/world';
 import { updatePlayerWeapon } from '../../src/sim/weapons';
 import {
   ammoBalance,
+  ammoNote,
+  cutOffElevators,
   darkTiles,
   HIT_DAMAGE,
   levelProblems,
@@ -199,6 +201,45 @@ describe('unreachablePickups', () => {
   });
 });
 
+describe('cutOffElevators', () => {
+  it('reports the elevator a block at rest shuts off, as in the sim', () => {
+    const shut = make(['#######', '#.P..E#', '#######']);
+    expect(cutOffElevators(shut)).toEqual(['(5,1) cut off by the pushwall (2,1) pushed from (1,1)']);
+    // The same with a free tile between the block and the elevator; a way round through row 2 opens it.
+    expect(cutOffElevators(make(['########', '#.P...E#', '########']))).toHaveLength(1);
+    const round = make(['########', '#.P...E#', '###...##', '########']);
+    expect(cutOffElevators(round)).toEqual([]);
+    for (const [l, status] of [[shut, 'playing'], [round, 'complete']] as const) {
+      const world = createWorld(l, 1, DEFAULT_LOADOUT);
+      step(world, { ...IDLE, use: true });
+      // Round the block: east to it, south, east past it, north, then on to the elevator.
+      const walk = (angle: number, ticks: number): void => {
+        world.player.angle = angle;
+        for (let i = 0; i < ticks; i++) step(world, { ...IDLE, forward: 1 });
+      };
+      for (let i = 0; i < 240; i++) step(world, IDLE);
+      expect(world.pushwalls[0]!.done).toBe(true);
+      walk(0, 60);
+      walk(Math.PI / 2, 40);
+      walk(0, 60);
+      walk(-Math.PI / 2, 40);
+      walk(0, 60);
+      step(world, { ...IDLE, use: true });
+      expect(world.status).toBe(status);
+    }
+  });
+
+  it('another elevator he can still get to is enough, and one he never could is left to validateLevel', () => {
+    expect(cutOffElevators(make(['#######', '#.P..E#', '#E#####', '#######']))).toEqual([]);
+    expect(cutOffElevators(make(['########', '#.P..#E#', '########']))).toEqual([]);
+  });
+
+  it('the player keeps the key he needed to get to the wall', () => {
+    const l = make(['##########', '#E..B.P..#', '##########'], [pickup('brassKey', 3.5)], { x: 2.5, y: 1.5 });
+    expect(cutOffElevators(l)).toEqual([]);
+  });
+});
+
 describe('ammoBalance', () => {
   const hall = room(8, 3);
 
@@ -256,6 +297,10 @@ describe('levelProblems', () => {
       'broken: shortPushwalls: (9,1) cannot be pushed from any side',
       'broken: unreachablePickups: medkit (8.5,1.5)',
     ]);
+    const shut = make(['#######', '#.P..E#', '#######'], [lamp(1.12, 1.5)]);
+    expect(levelProblems(shut, { lone: [], dark: [] })).toEqual([
+      'broken: cutOffElevators: (5,1) cut off by the pushwall (2,1) pushed from (1,1)',
+    ]);
     expect(levelProblems(make(room(41, 3)), { lone: [], dark: [{ x0: 0, y0: 0, x1: 40, y1: 2 }] })).toEqual([
       'broken: oversize: 41x3, at most 40x40',
     ]);
@@ -275,11 +320,18 @@ describe('levelProblems', () => {
 });
 
 describe('campaign levels', () => {
+  // Parsed inside its test: a level that throws fails that one, not the whole file.
   for (const source of CAMPAIGN) {
-    const l = parseLevel(source);
-    const at = (accuracy: number): string => ammoBalance(l, 10, accuracy).toFixed(1);
-    it(`${source.id} passes every shared rule (ammo from 10 rounds: ${at(0.65)} left at 65%, ${at(0.5)} at 50%)`, () => {
-      expect(levelProblems(l)).toEqual([]);
+    it(`${source.id} passes every shared rule (${ammoNote(source)})`, () => {
+      expect(levelProblems(parseLevel(source))).toEqual([]);
     });
   }
+
+  it('the ammo note in the name of a test never throws', () => {
+    const good = make(room(5, 3)).source;
+    expect(ammoNote(good)).toBe('ammo from 10 rounds: 10.0 left at 65%, 10.0 at 50%');
+    const bad = { ...good, grid: ['#####', '#.?.#', '#####'] };
+    expect(() => parseLevel(bad)).toThrow();
+    expect(ammoNote(bad)).toBe('does not load');
+  });
 });

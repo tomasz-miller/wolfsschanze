@@ -1,6 +1,6 @@
 import type { Vec2 } from '../../src/core/math';
-import type { ParsedLevel } from '../../src/level/parse';
-import type { PickupKind } from '../../src/level/types';
+import { parseLevel, type ParsedLevel } from '../../src/level/parse';
+import type { LevelSource, PickupKind } from '../../src/level/types';
 import { isDecorOnlyTile } from '../../src/sim/ai/pathfind';
 import { BOSS_TRAITS } from '../../src/sim/bossTraits';
 import { ENEMY_TRAITS } from '../../src/sim/enemyTraits';
@@ -186,19 +186,34 @@ export function shortPushwalls(l: ParsedLevel): string[] {
   return out;
 }
 
+/** What the player can get to at first and loses by pushing a wall, as `<what> cut off by the pushwall ...`. */
+interface Lost {
+  pickups: string[];
+  elevators: string[];
+}
+
+const pickupName = (o: World['pickups'][number]): string => `${o.kind} ${at(o.pos)}`;
+
 /**
- * Pickups the player can never get to, a key behind its own door included; pushwalls count as a way through. Then those
- * he loses by a push: the block stays on the tile it comes to rest on, and what he cannot get to from where he pushed
- * is cut off. Nothing counts as taken before the push but the keys that got him to where he pushes; if different keys do,
- * what he loses with any of them counts. One wall at a time; a push with too little room is left to shortPushwalls.
+ * What a push takes from the player: the block stays on the tile it comes to rest on, and what he cannot get to from
+ * where he pushed is cut off. Nothing counts as taken before the push but the keys that got him to where he pushes; if
+ * different keys do, what he loses with any of them counts. The elevators are lost only when he can get to none of them
+ * any more. One wall at a time; a push with too little room is left to shortPushwalls.
  */
-export function unreachablePickups(l: ParsedLevel): string[] {
+function lostByPush(l: ParsedLevel): Lost {
   const world = worldOf(l);
   const start = world.player.pos;
-  const name = (o: World['pickups'][number]): string => `${o.kind} ${at(o.pos)}`;
   const reached = playerReach(world, start);
-  const out = world.pickups.filter((o) => !reached(o.pos)).map(name);
   const reachable = world.pickups.filter((o) => reached(o.pos));
+  // He uses an elevator from a tile beside it.
+  const beside = (e: Vec2, to: (p: Vec2) => boolean): boolean => SIDES.some(([dx, dy]) => to({ x: e.x + dx, y: e.y + dy }));
+  const elevators: Vec2[] = [];
+  for (let y = 0; y < l.height; y++) {
+    for (let x = 0; x < l.width; x++) {
+      if (world.grid.tile(x, y) === 'elevator' && beside({ x, y }, reached)) elevators.push({ x, y });
+    }
+  }
+  const out: Lost = { pickups: [], elevators: [] };
   for (const wall of world.pushwalls) {
     for (const { from, dx, dy, free } of pushes(world, start, wall)) {
       if (free < PUSHWALL_DISTANCE) continue;
@@ -207,11 +222,30 @@ export function unreachablePickups(l: ParsedLevel): string[] {
         keys,
         after: playerReach(world, from, rest, keys),
       }));
+      const by = `cut off by the pushwall ${at(wall)} pushed from ${at(from)}`;
       const lost = reachable.filter((o) => ways.some(({ keys, after }) => !keys.includes(o.kind) && !after(o.pos)));
-      out.push(...lost.map((o) => `${name(o)} cut off by the pushwall ${at(wall)} pushed from ${at(from)}`));
+      out.pickups.push(...lost.map((o) => `${pickupName(o)} ${by}`));
+      if (ways.some(({ after }) => !elevators.some((e) => beside(e, after)))) {
+        out.elevators.push(...elevators.map((e) => `${at(e)} ${by}`));
+      }
     }
   }
   return out;
+}
+
+/**
+ * Pickups the player can never get to, a key behind its own door included; pushwalls count as a way through. Then those
+ * he loses by a push (lostByPush).
+ */
+export function unreachablePickups(l: ParsedLevel): string[] {
+  const world = worldOf(l);
+  const reached = playerReach(world, world.player.pos);
+  return [...world.pickups.filter((o) => !reached(o.pos)).map(pickupName), ...lostByPush(l).pickups];
+}
+
+/** Elevators a push leaves the player without (lostByPush). One he can never get to is left to validateLevel. */
+export function cutOffElevators(l: ParsedLevel): string[] {
+  return lostByPush(l).elevators;
 }
 
 /** What each roll of the lmg does at SHOT_DIST, all equally likely: rollDamage in sim/weapons.ts (a test compares). */
@@ -256,6 +290,17 @@ export function ammoBalance(l: ParsedLevel, start: number, accuracy: number): nu
   return rounds - hits / accuracy;
 }
 
+/** Rounds left in `source` from the budget's start at its accuracy and at 50%, for a test's name: it never throws. */
+export function ammoNote(source: LevelSource): string {
+  try {
+    const l = parseLevel(source);
+    const left = (accuracy: number): string => ammoBalance(l, BUDGET.start, accuracy).toFixed(1);
+    return `ammo from ${BUDGET.start} rounds: ${left(BUDGET.accuracy)} left at ${BUDGET.accuracy * 100}%, ${left(0.5)} at 50%`;
+  } catch {
+    return 'does not load';
+  }
+}
+
 /** Every broken rule of a level as `<level id>: <rule>: <where>`, but for what its entry in LEVEL_RULES allows. */
 export function levelProblems(l: ParsedLevel, rules: LevelRules | undefined = LEVEL_RULES[l.source.id]): string[] {
   const out: string[] = [];
@@ -274,6 +319,7 @@ export function levelProblems(l: ParsedLevel, rules: LevelRules | undefined = LE
   add('LEVEL_RULES', meant.filter((m) => !alone.some((e) => e.endsWith(` ${m}`))).map((m) => `no lone enemy at ${m}`));
   add('shortPushwalls', shortPushwalls(l));
   add('unreachablePickups', unreachablePickups(l));
+  add('cutOffElevators', cutOffElevators(l));
   const left = ammoBalance(l, BUDGET.start, BUDGET.accuracy);
   // `!(left >= 0)`, so a NaN does not pass.
   if (!(left >= 0)) {
