@@ -64,6 +64,8 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
   if (!e || e.state === 'dead') return;
   e.health -= dmg;
   world.events.push({ t: 'hit', target: e.id, dmg });
+  // A hit ends a boss dog's lurking for good (sim/ai/bosses/bossDogs.ts): it charges, or it is dead.
+  delete e.lurk;
   if (e.health <= 0) {
     e.health = 0;
     setState(e, 'dead');
@@ -75,6 +77,16 @@ export function damageEnemy(world: World, id: number, dmg: number): void {
       world.pickups.push({ kind: 'ammo', pos: { x: e.pos.x, y: e.pos.y }, taken: false, amount: ENEMY_AMMO_DROP });
     }
     if (e.kind === 'boss') world.events.push({ t: 'bossDown' });
+    if (e.boss) {
+      // A dead boss keeps no movement goal, phase or aim (unset, never `undefined`-valued: hashWorld).
+      delete e.boss.goal;
+      delete e.boss.aimTick;
+      delete e.boss.hideGoal;
+      delete e.boss.hidSince;
+      delete e.boss.strike;
+      delete e.boss.close;
+      delete e.boss.run;
+    }
     return;
   }
   if (e.kind === 'boss') {
@@ -126,10 +138,10 @@ export function attackReady(e: Enemy): boolean {
 }
 
 /**
- * Called by chase for a guard or a soldier that sees the player (R12b), and by the boss (R16b): with the cooldown ready
- * and the player within ENEMY_ATTACK_RANGE it stops and starts an attack. The cooldown is set when the attack starts,
- * so attacks start one cooldown apart: GUARD_COOLDOWN drawn with the rng for a guard, SOLDIER_BURST.every for a
- * soldier, BOSS_PISTOL.cooldown for the boss. Returns true when an attack started.
+ * Called by chase for a guard or a soldier that sees the player (R12b): with the cooldown ready and the player within
+ * ENEMY_ATTACK_RANGE it stops and starts an attack. The cooldown is set when the attack starts, so attacks start one
+ * cooldown apart: GUARD_COOLDOWN drawn with the rng for a guard, SOLDIER_BURST.every for a soldier. Returns true when
+ * an attack started. The boss never comes here: he shoots on the move (shoot in bosses/ratzenhuber.ts).
  */
 export function tryStartAttack(world: World, e: Enemy): boolean {
   if (e.kind === 'dog' || !attackReady(e)) return false;
@@ -138,12 +150,7 @@ export function tryStartAttack(world: World, e: Enemy): boolean {
   setState(e, 'attack');
   e.angle = angleTo(e.pos, p);
   e.shots = 0;
-  e.cooldown =
-    e.kind === 'soldier'
-      ? SOLDIER_BURST.every
-      : e.kind === 'boss'
-        ? BOSS_PISTOL.cooldown
-        : world.rng.range(GUARD_COOLDOWN[0], GUARD_COOLDOWN[1]);
+  e.cooldown = e.kind === 'soldier' ? SOLDIER_BURST.every : world.rng.range(GUARD_COOLDOWN[0], GUARD_COOLDOWN[1]);
   return true;
 }
 

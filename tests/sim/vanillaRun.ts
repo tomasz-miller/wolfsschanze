@@ -9,10 +9,17 @@ import { DEFAULT_LOADOUT, createWorld, step, takeEvents } from '../../src/sim/wo
  * Pinned hashes of vanilla play (no tactical advice), first taken at the branch's merge-base with main (256af0d), before
  * any change to the sim. Re-pinned deliberately in AI stage A Task 2 because guards and soldiers now run in chase,
  * alarm runs and orders (decision ADR-006); before: level1 'dcc956b0', test 'cde9fdcc'.
+ * Re-pinned in AI stage B Task 2 because guards and soldiers now fight from cover between shots (ADR-006); only the
+ * TEST_LEVEL run takes cover, the level1 run never does and keeps its hash; before: test 'd6f36138'.
+ * Re-pinned in AI stage B Task 3 because Ratzenhuber fights on the move and his BossState gains `flankTick`, which
+ * hashWorld serializes even while he is inactive (ADR-006); TEST_LEVEL has no boss and keeps its hash; before: level1
+ * 'b73b0954'.
+ * Re-pinned after AI stage B because the sim's sin, cos and atan2 now come from src/core/trig.ts, the same on every CPU;
+ * the native ones gave this hash on x64 (CI) and another on arm64; level1 is unchanged; before: test 'e8946a7c'.
  */
 export const GOLDEN_HASH: Record<'level1' | 'test', string> = {
-  level1: 'b73b0954',
-  test: 'd6f36138',
+  level1: '9e325ed9',
+  test: '568bbcad',
 };
 
 export const VANILLA_TICKS = 3600;

@@ -195,6 +195,30 @@ export interface Enemy {
   boss?: BossState;
   /** Squad order drawn by applyAdvice (sim/ai/tactics.ts); unset (never `undefined`-valued) when there is none. */
   order?: ActiveOrder;
+  /**
+   * Cover from `lastSeen` chosen by coverSpot (sim/ai/cover.ts, AI stage B); unset (never `undefined`-valued) when there
+   * is none, and only chase, attack and pain keep it (see setState).
+   */
+  cover?: Cover;
+  /**
+   * A dog of a living boss that waits out of the player's sight (sim/ai/bosses/bossDogs.ts, AI stage B Task 5): the
+   * tick it was released on and the centre of the tile it waits on. Deleted (never `undefined`-valued) for good when it
+   * charges, is hit or its owner dies; no other enemy ever has it.
+   */
+  lurk?: { since: number; tile: Vec2 };
+  /**
+   * A boss's dog that gives way and cannot back straight off: the side it steps to instead, 1 the left of its way
+   * back, -1 the right (packGiveWay in sim/ai/fsm.ts); unset (never `undefined`-valued) otherwise.
+   */
+  aside?: 1 | -1;
+}
+
+/** A cover spot (AI stage B): a tile hidden from the player's last known position and a neighbour that sees it. */
+export interface Cover {
+  /** Centre of the tile hidden from `lastSeen`. */
+  tile: Vec2;
+  /** Centre of the neighbouring tile the enemy steps to to shoot: it sees `lastSeen` within ENEMY_ATTACK_RANGE. */
+  peek: Vec2;
 }
 
 /** State of a boss beyond the common enemy fields (Task 16). */
@@ -209,6 +233,37 @@ export interface BossState {
   dogsOwed: number;
   /** Dogs released so far. */
   dogsReleased: number;
+  /**
+   * World tick of his last move to the far side of the player (sim/ai/bosses/bossMove.ts, AI stage B); the activation
+   * tick until the first one, 0 while inactive.
+   */
+  flankTick: number;
+  /**
+   * Centre of the band tile he is heading for: on a strike the tile behind the player (strikeGoal), with no tile to
+   * hide on the far side of the player (bossGoal); unset (never `undefined`-valued) otherwise.
+   */
+  goal?: Vec2;
+  /** World tick at which he started to aim his next shot; unset (never `undefined`-valued) when he is not aiming. */
+  aimTick?: number;
+  /** Set (never `undefined`-valued) while his last plan has him run (BOSS_RUN_SPEED); unset, he walks. */
+  run?: true;
+  /**
+   * Centre of the tile he hides on or runs to in the `hide` phase (bossMove.ts, AI stage B Task 5); unset (never
+   * `undefined`-valued) on a strike, with no tile to hide on, while inactive and once dead.
+   */
+  hideGoal?: Vec2;
+  /** World tick since which he has stood hidden on `hideGoal`; unset (never `undefined`-valued) otherwise. */
+  hidSince?: number;
+  /**
+   * Set (never `undefined`-valued) while he strikes: his health when the strike began, the ticks the player has had
+   * line of sight to him since, and the world tick it began at. Without it an active boss is in the `hide` phase.
+   */
+  strike?: { health: number; seen: number; since: number };
+  /**
+   * Set (never `undefined`-valued) while he runs to a hiding or strike tile that no route keeping BOSS_RANGE[0] leads
+   * to (bossPlan rule 5): on that run he does not back off from a player nearer than that.
+   */
+  close?: true;
 }
 
 export interface LightState {

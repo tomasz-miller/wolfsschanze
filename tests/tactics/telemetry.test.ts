@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '../../src/core/fixedStep';
-import { TEST_LEVEL } from '../../src/level/levels';
+import { BOSS_ARENA_LEVEL, TEST_LEVEL } from '../../src/level/levels';
 import { parseLevel } from '../../src/level/parse';
 import type { LevelObject } from '../../src/level/types';
 import { ORDER_TTL } from '../../src/sim/tuning';
@@ -270,6 +270,7 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
       playerDamageTaken: 0,
       damageByPrompt: {},
       decisionsByPrompt: { v1: 1 },
+      damageByKind: {},
     });
 
     // A second end before the next level sends nothing.
@@ -357,6 +358,7 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
       playerDamageTaken: 7 + 3 + 2 + 11 + 13 + 5 + 4 + 1 + 20,
       damageByPrompt: { vT: 7 + 4 + 20, none: 3 + 2 + 11 + 13 + 1, v1: 5 },
       decisionsByPrompt: { vT: 1, v1: 1 },
+      damageByKind: { guard: 7 + 3 + 5 + 4 + 20, none: 2 + 1, boss: 11, dog: 13 },
     });
   });
 
@@ -384,7 +386,7 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
     const fresh = s.sent.slice(n);
     expect(ofType(fresh, 'decision')[0]!.entry.decision).toBe('2:2:2');
     expect(ofType(fresh, 'run').map((m) => m.run)).toEqual([
-      { level: 'Hall', result: 'complete', ticks: 3, playerDamageTaken: 0, damageByPrompt: {}, decisionsByPrompt: { v1: 1 } },
+      { level: 'Hall', result: 'complete', ticks: 3, playerDamageTaken: 0, damageByPrompt: {}, decisionsByPrompt: { v1: 1 }, damageByKind: {} },
     ]);
   });
 
@@ -423,6 +425,109 @@ describe('TelemetryRecorder (AI-PROMPT Task 4)', () => {
     const life = ofType(s.sent, 'lifetime').map((m) => m.lifetime);
     expect(out.map((o) => [o.decision, o.reason])).toEqual([['1:2:9', 'wiped']]);
     expect(life.map((l) => [l.enemy, l.died])).toEqual([[2, true]]);
+  });
+});
+
+describe('TelemetryRecorder run tuning fields (AI-B Task 4)', () => {
+  const runOf = (s: ReturnType<typeof sink>): RunSummary => {
+    const runs = ofType(s.sent, 'run');
+    expect(runs).toHaveLength(1);
+    return runs[0]!.run;
+  };
+
+  it("damageByKind sums hits by the hitter's kind", () => {
+    const w = mk();
+    const s = sink();
+    const rec = new TelemetryRecorder(s);
+    rec.startLevel(1);
+    w.enemies.push({ ...enemy(w, 2), id: 5, kind: 'soldier' } as Enemy);
+    w.enemies.push({ ...enemy(w, 2), id: 7, kind: 'boss' } as Enemy);
+    w.enemies.push({ ...enemy(w, 2), id: 8, kind: 'dog', owner: 7 } as Enemy);
+    w.tick = 10;
+    rec.afterStep(
+      [
+        { t: 'hit', target: 'player', dmg: 7, by: 0 },
+        { t: 'hit', target: 'player', dmg: 3, by: 2 },
+        { t: 'hit', target: 'player', dmg: 9, by: 5 },
+        { t: 'hit', target: 'player', dmg: 11, by: 7 },
+        { t: 'hit', target: 'player', dmg: 13, by: 8 },
+        { t: 'hit', target: 'player', dmg: 2 },
+        { t: 'hit', target: 'player', dmg: 1, by: 99 },
+        // A hit on an enemy is not damage to the player.
+        { t: 'hit', target: 0, dmg: 50 },
+      ],
+      w,
+      [],
+    );
+    w.tick = 11;
+    rec.afterStep([{ t: 'hit', target: 'player', dmg: 4, by: 5 }], w, []);
+    rec.endRun('died');
+    const run = runOf(s);
+    expect(run.damageByKind).toEqual({ guard: 7 + 3, soldier: 9 + 4, boss: 11, dog: 13, none: 2 + 1 });
+    expect(run.playerDamageTaken).toBe(7 + 3 + 9 + 11 + 13 + 2 + 1 + 4);
+
+    // Always present: a run without a hit on the player has an empty record.
+    const s2 = sink();
+    const rec2 = new TelemetryRecorder(s2);
+    rec2.startLevel(2);
+    rec2.afterStep([], mk(), []);
+    rec2.endRun('abandoned');
+    expect(runOf(s2).damageByKind).toEqual({});
+  });
+
+  it('bossFightTicks runs from activation to bossDown', () => {
+    const w = createWorld(parseLevel(BOSS_ARENA_LEVEL), 4, DEFAULT_LOADOUT);
+    const boss = w.enemies.find((e) => e.kind === 'boss')!;
+    const s = sink();
+    const rec = new TelemetryRecorder(s);
+    rec.startLevel(1);
+    w.tick = 50;
+    rec.afterStep([], w, []);
+    boss.boss!.active = true;
+    boss.boss!.activeTick = 100;
+    w.tick = 101;
+    rec.afterStep([], w, []);
+    boss.state = 'dead';
+    boss.health = 0;
+    w.tick = 400;
+    rec.afterStep([{ t: 'death', enemy: boss.id }, { t: 'bossDown' }], w, []);
+    w.tick = 500;
+    rec.afterStep([], w, []);
+    rec.endRun('complete');
+    expect(runOf(s).bossFightTicks).toBe(300);
+
+    // Still alive at the run's end: up to its end tick. A restart forgets the earlier bossDown.
+    const w2 = createWorld(parseLevel(BOSS_ARENA_LEVEL), 4, DEFAULT_LOADOUT);
+    const boss2 = w2.enemies.find((e) => e.kind === 'boss')!;
+    const s2 = sink();
+    const rec2 = new TelemetryRecorder(s2);
+    rec2.startLevel(1);
+    w.tick = 400;
+    rec2.afterStep([{ t: 'bossDown' }], w, []);
+    rec2.endRun('complete');
+    rec2.startLevel(2);
+    boss2.boss!.active = true;
+    boss2.boss!.activeTick = 100;
+    w2.tick = 250;
+    rec2.afterStep([], w2, []);
+    rec2.endRun('died');
+    const runs = ofType(s2.sent, 'run').map((m) => m.run);
+    expect(runs.map((r) => r.bossFightTicks)).toEqual([300, 150]);
+  });
+
+  it('no bossFightTicks without an active boss', () => {
+    // A level with no boss, and one whose boss never woke up.
+    for (const w of [mk(), createWorld(parseLevel(BOSS_ARENA_LEVEL), 4, DEFAULT_LOADOUT)]) {
+      const s = sink();
+      const rec = new TelemetryRecorder(s);
+      rec.startLevel(1);
+      w.tick = 90;
+      rec.afterStep([], w, []);
+      rec.endRun('abandoned');
+      const run = runOf(s);
+      expect('bossFightTicks' in run).toBe(false);
+      expect(JSON.parse(JSON.stringify(run))).toEqual(run);
+    }
   });
 });
 

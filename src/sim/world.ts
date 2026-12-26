@@ -51,7 +51,7 @@ export function createWorld(level: ParsedLevel, seed: number, loadout: Loadout):
     } else if (o.type === 'boss') {
       const boss = newEnemy(enemies.length, 'boss', o.x, o.y, FACING_ANGLE[o.facing], 'stand', []);
       boss.bossId = o.id;
-      boss.boss = { arena: { ...o.arena }, active: false, activeTick: 0, dogsOwed: 0, dogsReleased: 0 };
+      boss.boss = { arena: { ...o.arena }, active: false, activeTick: 0, dogsOwed: 0, dogsReleased: 0, flankTick: 0 };
       enemies.push(boss);
     } else if (o.type === 'light') {
       lights.push({ id: lights.length, broken: o.mode === 'broken' });

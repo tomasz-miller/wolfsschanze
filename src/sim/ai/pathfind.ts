@@ -72,7 +72,7 @@ export function isWalkable(world: World, x: number, y: number): boolean {
 }
 
 /** Binary min-heap of node indices ordered by (f, h, insertion order): ties resolve the same way on every run. */
-class OpenList {
+export class OpenList {
   private nodes: number[] = [];
   private f: number[] = [];
   private h: number[] = [];

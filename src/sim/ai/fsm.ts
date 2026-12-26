@@ -1,5 +1,6 @@
 import { DT } from '../../core/fixedStep';
 import { angleTo, normAngle } from '../../core/math';
+import { atan2 } from '../../core/trig';
 import type { Vec2 } from '../../core/math';
 import { LEN_EPS, alarmRoute, alarmTouch, reachesAlarmSwitch, touchesAlarmSwitch, triggerAlarm } from '../alarm';
 import type { AlarmRoute } from '../alarm';
@@ -24,8 +25,10 @@ import {
   SEARCH_TURN_SPEED,
 } from '../tuning';
 import type { ActiveOrder, Enemy, World } from '../types';
+import { lurkSpot, makeWay, packOwner, packRoute } from './bosses/bossDogs';
 import { updateRatzenhuber } from './bosses/ratzenhuber';
 import { attackReady, dogBite, tryStartAttack, updateAttack, updatePain } from './combat';
+import { coverSpot } from './cover';
 import { findPath, isDecorOnlyTile, isWalkable } from './pathfind';
 import { canSee, lineOfSight } from './perception';
 import { becomeAlerted, isOnDuty, setState, startChase } from './state';
@@ -185,6 +188,42 @@ export function enemySpeed(e: Enemy): number {
 }
 
 /**
+ * One tick of a living boss's dog (packOwner) that gives way to `b` (unit direction (ux, uy) away from it). It backs straight off; where
+ * a wall, a corner or another body stops that dead it steps across that direction instead and keeps to that side
+ * (`e.aside`) while it gives way, so it goes round `b` along the wall and does not step out and back in turns. The side
+ * is the one away from where `b` is walking (its next path node; the left of the way back with none) if a step there
+ * gets it anywhere, else the other; with neither it stays where it is. Returns the actor that shortened its way back.
+ */
+function packGiveWay(
+  world: World,
+  e: Enemy,
+  b: Enemy,
+  ux: number,
+  uy: number,
+  step: number,
+): ReturnType<typeof moveEnemyBy> {
+  const { x, y } = e.pos;
+  const sidestep = (side: 1 | -1): boolean => {
+    moveEnemyBy(world, e, -uy * side * step, ux * side * step);
+    if (Math.hypot(e.pos.x - x, e.pos.y - y) >= STALL_EPS) return true;
+    e.pos.x = x;
+    e.pos.y = y;
+    return false;
+  };
+  if (e.aside !== undefined) {
+    if (sidestep(e.aside)) return undefined;
+    delete e.aside;
+  }
+  const held = moveEnemyBy(world, e, ux * step, uy * step);
+  if (Math.hypot(e.pos.x - x, e.pos.y - y) >= STALL_EPS) return held;
+  const node = b.path[0];
+  const first = node && (x - node.x) * -uy + (y - node.y) * ux < 0 ? -1 : 1;
+  if (sidestep(first)) e.aside = first;
+  else if (sidestep(-first as 1 | -1)) e.aside = -first as 1 | -1;
+  return held;
+}
+
+/**
  * Walks one tick along `e.path` (or backs away while giving way), opening unlocked doors on the way and keeping track
  * of other enemies holding it up. `goal` is where the path leads, for the repath around a blocker. Returns true when
  * the enemy is stuck behind another enemy (see unblock), or when a decor footprint stops it short of a last node in a
@@ -202,11 +241,23 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
       const dy = e.pos.y - b.pos.y;
       const d = Math.hypot(dx, dy);
       if (d > 0) {
-        e.angle = Math.atan2(dy, dx);
-        moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step);
+        e.angle = atan2(dy, dx);
+        // A dog of a living boss steps aside where it cannot back off (packGiveWay); any other enemy, a dead boss's
+        // dog too, backs straight off.
+        const pack = packOwner(world, e) !== undefined;
+        const held = pack
+          ? packGiveWay(world, e, b, dx / d, dy / d, step)
+          : moveEnemyBy(world, e, (dx / d) * step, (dy / d) * step);
+        // A dog that backs off into another dog of the same living boss sends that one back too (makeWay), so two
+        // dogs in a row never keep their master pinned.
+        const other = pack && typeof held === 'number' ? byId(world, held) : undefined;
+        if (other && other.owner === e.owner && other.giveWay === 0) makeWay(other, e.id);
       }
     }
-    if (e.giveWay === 0) e.blockedBy = undefined;
+    if (e.giveWay === 0) {
+      e.blockedBy = undefined;
+      delete e.aside;
+    }
     noteMove(e, from);
     return false;
   }
@@ -231,7 +282,7 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
   let blocker: ReturnType<typeof moveEnemyBy> = undefined;
   if (d > 0) {
     const len = Math.min(d, step);
-    e.angle = Math.atan2(dy, dx);
+    e.angle = atan2(dy, dx);
     blocker = moveEnemyBy(world, e, (dx / d) * len, (dy / d) * len);
   }
   if (dist(e.pos, node) <= ARRIVE_EPS) {
@@ -267,7 +318,11 @@ function advance(world: World, e: Enemy, goal: Vec2): boolean {
     e.stall = 0;
   }
 
-  if (typeof blocker === 'number') {
+  if (typeof blocker === 'number' && blocker === e.owner) {
+    // A boss's dog never holds its master up (AI stage B Task 5): it backs away from him at once and plans again
+    // after that, round where he then stands. Only a boss's dog has an `owner`, and a dead body never blocks.
+    makeWay(e, blocker);
+  } else if (typeof blocker === 'number') {
     e.blocked += DT;
     e.blockedBy = blocker;
     if (e.blocked > BLOCKED_REPATH_TIME) return unblock(world, e, goal);
@@ -390,9 +445,43 @@ function canBite(world: World, e: Enemy): boolean {
   return attackReady(e) && dist(e.pos, p) <= DOG_MELEE_RANGE && lineOfSight(world, e.pos, p);
 }
 
+/**
+ * One tick of a boss's dog that lurks (AI stage B Task 5, lurkSpot in bosses/bossDogs.ts): it walks to `spot` along
+ * packRoute, planning at most every REPATH_INTERVAL, and waits there facing the player; sent out of its boss's way
+ * (makeWay) it backs off first and then walks back. It knows where the player is.
+ */
+function lurk(world: World, e: Enemy, spot: Vec2): void {
+  const p = world.player.pos;
+  e.lastSeen = { x: p.x, y: p.y };
+  if (dist(e.pos, spot) <= ARRIVE_EPS && e.giveWay === 0) {
+    e.angle = angleTo(e.pos, p);
+    e.path = [];
+    e.blocked = 0;
+    e.blockedBy = undefined;
+    e.stall = 0;
+    return;
+  }
+  const last = e.path[e.path.length - 1];
+  if ((last === undefined || !sameTile(last, spot)) && e.repath <= 0 && e.giveWay === 0) {
+    e.repath = REPATH_INTERVAL;
+    e.path = sameTile(e.pos, spot) ? [spot] : (packRoute(world, e, spot) ?? findPath(world, e.pos, spot) ?? []);
+  }
+  advance(world, e, spot);
+}
+
 function chase(world: World, e: Enemy): void {
   const p = world.player.pos;
-  const sees = canSee(world, e);
+  // A dog of a living boss (AI stage B Task 5) lurks first; charging, it always knows where the player is and takes
+  // the routes of packRoute. Every other enemy, a dog whose boss is dead included, is untouched by this.
+  const pack = e.owner !== undefined && packOwner(world, e) !== undefined;
+  if (e.owner !== undefined) {
+    const spot = lurkSpot(world, e);
+    if (spot) {
+      lurk(world, e, spot);
+      return;
+    }
+  }
+  const sees = pack || canSee(world, e);
   if (sees) {
     e.lastSeen = { x: p.x, y: p.y };
     // A guard or soldier with its cooldown ready and the player in range stops to shoot (R12b).
@@ -400,11 +489,18 @@ function chase(world: World, e: Enemy): void {
     // An ambush is over once the player is in sight (R6); the chase goes on as vanilla.
     if (e.order?.kind === 'ambush') delete e.order;
   }
+  // An order that takes no cover (a fallBack, flank or ambush on its way, a reckless push) ends any cover at once, and
+  // the walk to it with it (leaveCover drops the path), so the chase below plans again in this tick instead of walking
+  // the old path on for up to REPATH_INTERVAL. Only an enemy that had a cover loses its path.
+  if (!usesCover(e) && e.cover !== undefined) leaveCover(e);
 
   // A fallBack, flank or ambush on its way walks there instead of holding (R5, R6); only a dog's ready bite in range
   // comes first. Without a path the order is dropped here (a flank without a spot becomes a push) and the hold below
   // already uses the distance that applies now.
   if (walksToTarget(e.order) && !(e.kind === 'dog' && canBite(world, e)) && goToTarget(world, e)) return;
+
+  // A guard or soldier between shots fights from cover (AI stage B) instead of holding in the open.
+  if (fightFromCover(world, e, sees)) return;
 
   // A dog closes in to bite range (R12c); the others hold at CHASE_HOLD_DIST, or where their squad order says.
   const hold = e.kind === 'dog' ? DOG_MELEE_RANGE : chaseHoldDist(e);
@@ -414,6 +510,7 @@ function chase(world: World, e: Enemy): void {
     e.blocked = 0;
     e.blockedBy = undefined;
     e.giveWay = 0;
+    delete e.aside;
     e.stall = 0;
     if (e.kind === 'dog') dogBite(world, e);
     return;
@@ -435,7 +532,7 @@ function chase(world: World, e: Enemy): void {
   const stale = last === undefined || !sameTile(last, goal);
   if (stale && e.repath <= 0 && e.giveWay === 0) {
     e.repath = REPATH_INTERVAL;
-    const path = findPath(world, e.pos, goal);
+    const path = (pack ? packRoute(world, e, goal) : undefined) ?? findPath(world, e.pos, goal);
     if (path === null) {
       e.path = [];
       if (!sees) setState(e, 'search');
@@ -444,6 +541,107 @@ function chase(world: World, e: Enemy): void {
     e.path = path.length > 0 ? path : [goal];
   }
   if (advance(world, e, goal) && !sees) setState(e, 'search');
+}
+
+/**
+ * True if `e` fights from cover in chase (AI stage B): a guard or soldier with no squad order, with a `push` that is not
+ * reckless (aggression below 2), or with a `raiseAlarm` (until it is resolved). fallBack, flank and ambush walk to their
+ * own target and a reckless push presses on, so they never take cover; dogs and the boss never do.
+ */
+export function usesCover(e: Enemy): boolean {
+  if (e.kind !== 'guard' && e.kind !== 'soldier') return false;
+  const o = e.order;
+  return o === undefined || (o.kind === 'push' && o.aggression < 2) || o.kind === 'raiseAlarm';
+}
+
+/** True if another living enemy has its centre in the tile of `p`. */
+function tileTaken(world: World, e: Enemy, p: Vec2): boolean {
+  return world.enemies.some((o) => o !== e && o.state !== 'dead' && sameTile(o.pos, p));
+}
+
+/** Gives up `e`'s cover with nothing moved: the path goes and the chase plans again at once (see dropPath). */
+function leaveCover(e: Enemy): void {
+  delete e.cover;
+  dropPath(e);
+}
+
+/**
+ * Cover in chase (AI stage B Task 2) for an enemy that usesCover; any other loses its `cover` here. Runs after the
+ * reflexes (a ready shot at a visible player in range, see chase) and after an order's walk to its target.
+ * - Picking: while it sees the player with its cooldown running, without cover or with a cover tile that lineOfSight
+ *   now reaches from `lastSeen`, it asks coverSpot once `repath` has run out. A cover found takes the REPATH_INTERVAL
+ *   slot and plans its walk at once; none found drops an exposed cover and leaves `repath` alone, so the chase goes on
+ *   exactly as without cover (spec 4). So a cover is picked at most once per REPATH_INTERVAL.
+ * - With cover it heads for the peek tile once its cooldown is ready (the reflex shoots as soon as it sees the player on
+ *   the way; after the attack it comes back here and walks back). On the peek it turns to `lastSeen` and shoots
+ *   (tryStartAttack) if it now sees the player. Otherwise it heads for the cover tile, where it stands facing
+ *   `lastSeen`, also without sight of the player. One step between the two tiles is walked straight; anything farther
+ *   goes through findPath (at most once per REPATH_INTERVAL) and advance, like walkOrder.
+ * - It gives up the cover, with nothing moved, when its goal tile holds another living enemy, when no path leads there,
+ *   or when it stands on the peek with its cooldown ready and cannot shoot (no sight of the player, or out of range):
+ *   the chase goes on in the same tick (to `lastSeen` without sight, spec 3). Stuck on the way (advance gives up) it
+ *   gives it up after this tick's move, and the chase takes over next tick.
+ * Uses only `lastSeen`, never the player's true position, and draws no rng value. Returns true when cover took this tick.
+ */
+function fightFromCover(world: World, e: Enemy, sees: boolean): boolean {
+  const seen = e.lastSeen;
+  if (!usesCover(e) || !seen) {
+    delete e.cover;
+    return false;
+  }
+  const ready = attackReady(e);
+  let picked = false;
+  if (sees && !ready && e.repath <= 0 && (e.cover === undefined || lineOfSight(world, e.cover.tile, seen))) {
+    const cover = coverSpot(world, e, seen);
+    if (cover) {
+      e.cover = cover;
+      e.repath = REPATH_INTERVAL;
+      e.path = [];
+      picked = true;
+    } else {
+      delete e.cover;
+    }
+  }
+  const cover = e.cover;
+  if (!cover) return false;
+  const goal = ready ? cover.peek : cover.tile;
+  if (tileTaken(world, e, goal)) {
+    leaveCover(e);
+    return false;
+  }
+  if (e.path.length === 0 && e.giveWay === 0 && dist(e.pos, goal) <= ARRIVE_EPS) {
+    e.angle = angleTo(e.pos, seen);
+    if (ready) {
+      // On the peek it turns to `lastSeen` (it walked out facing its path) and shoots if it now sees the player in range.
+      if (canSee(world, e)) {
+        e.lastSeen = { x: world.player.pos.x, y: world.player.pos.y };
+        if (tryStartAttack(world, e)) return true;
+      }
+      leaveCover(e);
+      return false;
+    }
+    e.blocked = 0;
+    e.blockedBy = undefined;
+    e.stall = 0;
+    return true;
+  }
+  const last = e.path[e.path.length - 1];
+  if ((last === undefined || !sameTile(last, goal)) && e.giveWay === 0) {
+    if (sameTile(e.pos, cover.tile) || sameTile(e.pos, cover.peek)) {
+      // Within the cover's two tiles: coverSpot checked the step between them (no corner cutting).
+      e.path = [goal];
+    } else if (picked || e.repath <= 0) {
+      e.repath = REPATH_INTERVAL;
+      const path = findPath(world, e.pos, goal);
+      if (path === null) {
+        leaveCover(e);
+        return false;
+      }
+      e.path = path.length > 0 ? path : [goal];
+    }
+  }
+  if (advance(world, e, goal)) leaveCover(e);
+  return true;
 }
 
 /** How a walk to an order's goal went this tick (see walkOrder). */

@@ -17,7 +17,8 @@ export const FIGHTING_STATES: ReadonlySet<AiState> = new Set<AiState>(['alerted'
  * `returnHome` survives only search: any other state (chase on sight, alerted on a shot, the return itself) ends the
  * pending return to duty, so an enemy that later loses the player searches and stands as before (Task 13b).
  * A squad `order` survives only the fighting states (FIGHTING_STATES): death, a return to duty or a run for the alarm
- * ends it (Task 3a). The heard spot `investigate` survives only investigate (AI stage A Task 3).
+ * ends it (Task 3a). The heard spot `investigate` survives only investigate (AI stage A Task 3). The `cover` spot
+ * survives only chase, attack and pain, the states that fight from it (AI stage B Task 1).
  */
 export function setState(e: Enemy, s: AiState): void {
   e.state = s;
@@ -26,6 +27,7 @@ export function setState(e: Enemy, s: AiState): void {
   e.blocked = 0;
   e.blockedBy = undefined;
   e.giveWay = 0;
+  delete e.aside;
   e.stall = 0;
   if (s !== 'runToAlarm' && s !== 'pain') e.runTo = undefined;
   if (s !== 'search') {
@@ -35,6 +37,7 @@ export function setState(e: Enemy, s: AiState): void {
   }
   if (!FIGHTING_STATES.has(s)) delete e.order;
   if (s !== 'investigate') delete e.investigate;
+  if (s !== 'chase' && s !== 'attack' && s !== 'pain') delete e.cover;
 }
 
 /**
@@ -95,6 +98,7 @@ export function activateBoss(world: World, e: Enemy): void {
   if (!e.boss || e.boss.active || e.state === 'dead') return;
   e.boss.active = true;
   e.boss.activeTick = world.tick;
+  e.boss.flankTick = world.tick;
   e.boss.dogsOwed = BOSS_DOGS_ALIVE;
   startChase(e);
   e.lastSeen = { x: world.player.pos.x, y: world.player.pos.y };

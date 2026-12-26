@@ -246,8 +246,9 @@ describe('Ratzenhuber fighting (R16b, R16c)', () => {
       expect(inArena(b.pos)).toBe(true);
       closest = Math.min(closest, Math.hypot(b.pos.x - w.player.pos.x, b.pos.y - w.player.pos.y));
     }
-    // He did come to the edge of the arena nearest the player.
-    expect(closest).toBeLessThan(2.1);
+    // AI stage B Task 5 (spec criterion 11): he no longer comes to the edge of the arena nearest the player; with
+    // the player outside he keeps BOSS_RANGE[0] (3 tiles) or more away.
+    expect(closest).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps to arena tiles even where the shortest way to his goal runs outside the arena', () => {
@@ -265,12 +266,15 @@ describe('Ratzenhuber fighting (R16b, R16c)', () => {
     const b = boss(w);
     damageEnemy(w, b.id, 1);
     const inside = (p: { x: number; y: number }) => p.x >= 5 && p.x < 11 && p.y >= 1 && p.y < 4;
+    let west = Infinity;
     for (let t = 0; t < ticks(15); t++) {
       run(w, 1);
       expect(inside(b.pos)).toBe(true);
+      west = Math.min(west, Math.floor(b.pos.x));
     }
-    // He holds on the arena tile nearest the player.
-    expect([Math.floor(b.pos.x), Math.floor(b.pos.y)]).toEqual([5, 3]);
+    // He gets to the arena's west column, the one nearest the player; since AI stage B Task 5 he strikes from there
+    // and runs back behind the wall to hide, so where he is depends on the moment.
+    expect(west).toBe(5);
   });
 
   it('never enters pain; hits are applied normally', () => {

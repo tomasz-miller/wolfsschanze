@@ -1,4 +1,5 @@
 import { DT } from '../core/fixedStep';
+import { cos, sin } from '../core/trig';
 import type { Vec2 } from '../core/math';
 import { damageEnemy } from './ai/combat';
 import { isOnDuty } from './ai/state';
@@ -179,8 +180,8 @@ function rayCircle(from: Vec2, dx: number, dy: number, c: Vec2, r: number): numb
  * Nothing within `range` gives `{ kind: 'wall', dist: range }`.
  */
 export function hitscan(world: World, from: Vec2, angle: number, range: number): HitscanResult {
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
+  const dx = cos(angle);
+  const dy = sin(angle);
   const wall = wallDistance(world, from, dx, dy, range);
 
   let enemy: Enemy | undefined;
@@ -224,7 +225,7 @@ function rollDamage(world: World, spec: WeaponSpec, dist: number): number {
 /** Unalerted enemy (on duty, see isOnDuty) with the player behind it. Never a boss, not even an inactive one (R16c). */
 function isBackstab(p: Player, e: Enemy): boolean {
   if (e.kind === 'boss' || !isOnDuty(e)) return false;
-  return Math.cos(e.angle) * (p.pos.x - e.pos.x) + Math.sin(e.angle) * (p.pos.y - e.pos.y) < 0;
+  return cos(e.angle) * (p.pos.x - e.pos.x) + sin(e.angle) * (p.pos.y - e.pos.y) < 0;
 }
 
 function knifeAttack(world: World, spec: WeaponSpec): void {

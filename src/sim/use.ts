@@ -1,3 +1,4 @@
+import { cos, sin } from '../core/trig';
 import { switchAlarmOff } from './alarm';
 import { USE_RANGE } from './tuning';
 import { doorAt, openDoor } from './doors';
@@ -8,8 +9,8 @@ import type { World } from './types';
 /** First non-empty tile the ray from the player centre enters within USE_RANGE (start tile excluded). */
 function findTarget(world: World): { x: number; y: number } | undefined {
   const { pos, angle } = world.player;
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
+  const dx = cos(angle);
+  const dy = sin(angle);
   let tx = Math.floor(pos.x);
   let ty = Math.floor(pos.y);
   const stepX = dx > 0 ? 1 : -1;

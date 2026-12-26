@@ -1,9 +1,10 @@
+import { cos, sin } from '../../core/trig';
 import type { Vec2 } from '../../core/math';
 import { isPassable } from '../doors';
 import { VIEW_HALF_ANGLE, VIEW_RANGE } from '../tuning';
 import type { Enemy, World } from '../types';
 
-const COS_HALF_ANGLE = Math.cos(VIEW_HALF_ANGLE);
+const COS_HALF_ANGLE = cos(VIEW_HALF_ANGLE);
 
 /**
  * Grid line of sight from `a` to `b` (grid DDA). Sight is blocked by every tile that is not passable (isPassable):
@@ -57,7 +58,7 @@ export function seesPoint(world: World, e: Enemy, p: Vec2): boolean {
   const dy = p.y - e.pos.y;
   const d2 = dx * dx + dy * dy;
   if (d2 > VIEW_RANGE * VIEW_RANGE) return false;
-  if (Math.cos(e.angle) * dx + Math.sin(e.angle) * dy < COS_HALF_ANGLE * Math.sqrt(d2)) return false;
+  if (cos(e.angle) * dx + sin(e.angle) * dy < COS_HALF_ANGLE * Math.sqrt(d2)) return false;
   return lineOfSight(world, e.pos, p);
 }
 

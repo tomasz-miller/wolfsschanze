@@ -24,6 +24,17 @@ export interface RunSummary {
   damageByPrompt: Record<string, number>;
   /** Decision messages sent this run, by prompt id. */
   decisionsByPrompt: Record<string, number>;
+  /**
+   * The same damage by the hitting enemy's `kind` (guard, soldier, dog, boss; his dogs count as dog); 'none' for a hit
+   * without `by` or by an id not in the world (AI stage B). `TelemetryRecorder` always sets it, possibly `{}`; optional
+   * only because older run logs and the console's copy of a run (src/console/model.ts) do not carry it.
+   */
+  damageByKind?: Record<string, number>;
+  /**
+   * Ticks from the boss's activation (`BossState.activeTick`) to `world.tick` after the step that emitted `bossDown`,
+   * or to the run's end (`ticks`) while he lives (AI stage B). Absent when no boss was active in the run.
+   */
+  bossFightTicks?: number;
 }
 
 /** What `send` takes: one telemetry message without its envelope. */
@@ -130,6 +141,10 @@ export function statusMessage(
   };
 }
 
+/** The `kind` of the enemy behind a hit on the player; 'none' without `by` or for an id not in the world. */
+const kindOfHitter = (world: World, by: number | undefined): string =>
+  (by === undefined ? undefined : world.enemies.find((e) => e.id === by)?.kind) ?? 'none';
+
 const bump = (r: Record<string, number>, key: string, by: number): void => {
   r[key] = (r[key] ?? 0) + by;
 };
@@ -151,6 +166,9 @@ export class TelemetryRecorder {
   private damageTaken = 0;
   private damageByPrompt: Record<string, number> = {};
   private decisionsByPrompt: Record<string, number> = {};
+  private damageByKind: Record<string, number> = {};
+  /** `world.tick` after the step whose events held `bossDown`; null until then. */
+  private bossDownTick: number | null = null;
 
   constructor(private readonly sink: Pick<Telemetry, 'send'>) {}
 
@@ -163,6 +181,8 @@ export class TelemetryRecorder {
     this.damageTaken = 0;
     this.damageByPrompt = {};
     this.decisionsByPrompt = {};
+    this.damageByKind = {};
+    this.bossDownTick = null;
   }
 
   /**
@@ -181,9 +201,11 @@ export class TelemetryRecorder {
     }
     // After open: hits in the batch an order was drawn in came after the draw, so they count for its prompt.
     for (const ev of events) {
+      if (ev.t === 'bossDown' && this.bossDownTick === null) this.bossDownTick = world.tick;
       if (ev.t !== 'hit' || ev.target !== 'player') continue;
       this.damageTaken += ev.dmg;
       bump(this.damageByPrompt, this.promptOfHitter(world, ev.by), ev.dmg);
+      bump(this.damageByKind, kindOfHitter(world, ev.by), ev.dmg);
     }
     this.sendRecords(this.outcomes.track(events, world));
   }
@@ -194,6 +216,7 @@ export class TelemetryRecorder {
     this.run = 'ended';
     const world = this.lastWorld;
     this.sendRecords(this.outcomes.endLevel(world));
+    const boss = world.enemies.find((e) => e.boss?.active);
     this.sink.send({
       type: 'run',
       run: {
@@ -203,6 +226,8 @@ export class TelemetryRecorder {
         playerDamageTaken: this.damageTaken,
         damageByPrompt: { ...this.damageByPrompt },
         decisionsByPrompt: { ...this.decisionsByPrompt },
+        damageByKind: { ...this.damageByKind },
+        ...(boss?.boss ? { bossFightTicks: (this.bossDownTick ?? world.tick) - boss.boss.activeTick } : {}),
       },
     });
   }

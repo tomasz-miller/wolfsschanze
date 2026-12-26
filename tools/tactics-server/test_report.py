@@ -392,5 +392,103 @@ class FinalReviewTest(unittest.TestCase):
             self.assertIn('out of runs/', flat)
 
 
+def tuned_run(level='Gatehouse', result='died', *, damage_by_kind=None, boss_fight_ticks=None, session=SESSION):
+    """A run record as AI stage B sends it: `damageByKind` always, `bossFightTicks` only after a boss fight."""
+    r = run(result, session=session)
+    r['run']['level'] = level
+    r['run']['damageByKind'] = {} if damage_by_kind is None else damage_by_kind
+    if boss_fight_ticks is not None:
+        r['run']['bossFightTicks'] = boss_fight_ticks
+    return r
+
+
+class RunsByLevelTest(unittest.TestCase):
+    """AI stage B Task 4: damage to the player by enemy kind and the boss fight time, per level."""
+
+    def setUp(self):
+        self.logs = TempLogs()
+        self.addCleanup(self.logs.close)
+
+    def test_runs_section_averages_damage_by_kind_and_boss_fight_seconds(self):
+        records = [
+            tuned_run(damage_by_kind={'guard': 30, 'dog': 10}, boss_fight_ticks=1200),
+            tuned_run(damage_by_kind={'guard': 10, 'boss': 40, 'none': 2}, boss_fight_ticks=2400, result='complete'),
+            tuned_run(damage_by_kind={'soldier': 6}),  # never reached the boss
+            tuned_run('Boss arena', damage_by_kind={'boss': 50}, boss_fight_ticks=600),
+        ]
+        by_level = report.runs_by_level(records)
+        self.assertEqual(list(by_level), ['Boss arena', 'Gatehouse'])
+        g = by_level['Gatehouse']
+        self.assertEqual(g['runs'], 3)
+        self.assertEqual(g['damageByKindRuns'], 3)
+        # Kinds in sim order; a run without a kind counts 0 for it.
+        self.assertEqual(list(g['damageByKind']), ['guard', 'soldier', 'dog', 'boss', 'none'])
+        for kind, mean in {'guard': 40 / 3, 'soldier': 2.0, 'dog': 10 / 3, 'boss': 40 / 3, 'none': 2 / 3}.items():
+            self.assertAlmostEqual(g['damageByKind'][kind], mean)
+        # Mean over the runs that fought the boss: 20 s and 40 s.
+        self.assertEqual(g['bossFightRuns'], 2)
+        self.assertAlmostEqual(g['meanBossFightSec'], 30.0)
+        self.assertEqual(by_level['Boss arena']['meanBossFightSec'], 10.0)
+
+        path = self.logs.write('runs.jsonl', records)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            report.main([path])
+        text = out.getvalue()
+        self.assertIn('Runs by level', text)
+        self.assertRegex(text, r'Gatehouse\s+runs 3\s+damage guard 13\.3, soldier 2\.0, dog 3\.3, boss 13\.3, none 0\.7'
+                               r' \(3 runs\)\s+boss fight 30\.0 s \(2 runs\)')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            report.main([path, '--json'])
+        data = json.loads(out.getvalue())
+        self.assertEqual(data['runsByLevel']['Gatehouse']['runs'], 3)
+        self.assertAlmostEqual(data['runsByLevel']['Gatehouse']['meanBossFightSec'], 30.0)
+        # The run counts by result stay as they were.
+        self.assertEqual(data['runs'], {'total': 4, 'died': 3, 'complete': 1, 'abandoned': 0})
+
+    def test_old_run_records_without_the_new_fields_are_accepted(self):
+        path = self.logs.write('old.jsonl', [run('died'), run('complete'), tuned_run(damage_by_kind={'dog': 8})])
+        records = report.load([path])
+        self.assertEqual(records.skipped, 0)
+        self.assertEqual(len(records), 3)
+        g = report.runs_by_level(records)['Gatehouse']
+        self.assertEqual((g['runs'], g['damageByKindRuns'], g['bossFightRuns']), (3, 1, 0))
+        self.assertEqual(g['damageByKind'], {'dog': 8.0})
+        self.assertIsNone(g['meanBossFightSec'])
+        # Only old records: no damage by kind, no boss fight, and the report still prints.
+        old = report.load([self.logs.write('older.jsonl', [run('died')])])
+        self.assertEqual(report.runs_by_level(old)['Gatehouse'],
+                         {'runs': 1, 'damageByKindRuns': 0, 'damageByKind': {}, 'bossFightRuns': 0,
+                          'meanBossFightSec': None})
+        self.assertRegex(report.report_text(old), r'Gatehouse\s+runs 1\s+damage - \(0 runs\)\s+boss fight - \(0 runs\)')
+        json.dumps(report.report_json(old), allow_nan=False)
+
+    def test_malformed_new_fields_are_skipped_like_other_malformed_records(self):
+        bad = [
+            tuned_run(damage_by_kind=[1, 2]),
+            tuned_run(damage_by_kind={'guard': 'x'}),
+            tuned_run(damage_by_kind={'guard': True}),
+            tuned_run(boss_fight_ticks=-1),
+            tuned_run(boss_fight_ticks=1.5),
+            tuned_run(boss_fight_ticks=True),
+        ]
+        null_ticks = tuned_run()
+        null_ticks['run']['bossFightTicks'] = None
+        null_kinds = tuned_run()
+        null_kinds['run']['damageByKind'] = None
+        path = self.logs.write('bad.jsonl', [*bad, null_ticks, null_kinds, tuned_run(boss_fight_ticks=0)])
+        records = report.load([path])
+        self.assertEqual(records.skipped, 8)
+        self.assertEqual([r['run']['bossFightTicks'] for r in records], [0])
+
+    def test_level_names_from_the_logs_print_safely(self):
+        records = report.Records([tuned_run('Gate\x1bhouse', damage_by_kind={'gu\nard': 3})])
+        out = report.report_text(records)
+        self.assertFalse([c for c in out if not c.isprintable() and c != '\n'], repr(out))
+        self.assertIn('Gate?house', out)
+        self.assertIn('gu?ard 3.0', out)
+
+
 if __name__ == '__main__':
     unittest.main()
